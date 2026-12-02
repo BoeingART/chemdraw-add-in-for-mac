@@ -3,6 +3,18 @@ on matchesSource(tagText, drawingID)
     return tagText is "ChemOffice Drawing:" & drawingID or tagText starts with "ChemOffice Drawing:" & drawingID & ":" or tagText is "CFM1_" & drawingID
 end matchesSource
 
+-- PowerPoint can return missing value for the names of a slide with no shapes.
+on shapeNamesOf(slideRef)
+    tell application id "com.microsoft.Powerpoint"
+        set namesList to get name of every shape of slideRef
+        if namesList is missing value then
+            if (count shapes of slideRef) is 0 then return {}
+            error "Ambiguous or missing original PowerPoint figure"
+        end if
+        return namesList
+    end tell
+end shapeNamesOf
+
 on selectedOLETag()
     tell application id "com.microsoft.Powerpoint"
         set selectedShapes to shape range of selection of active window
@@ -19,7 +31,7 @@ on selectedOLETag()
             set markerCount to 0
             set p to active presentation
             repeat with slideIndex from 1 to count slides of p
-                repeat with otherTag in (get name of every shape of slide slideIndex of p)
+                repeat with otherTag in my shapeNamesOf(slide slideIndex of p)
                     if otherTag is markerPrefix or otherTag starts with markerPrefix & ":" then set markerCount to markerCount + 1
                 end repeat
                 if markerCount > 1 then exit repeat
@@ -34,7 +46,7 @@ end selectedOLETag
 
 on existingID(p)
     tell application id "com.microsoft.Powerpoint"
-        set markerNames to get name of every shape of slide master of p
+        set markerNames to my shapeNamesOf(slide master of p)
         repeat with markerName in markerNames
             if markerName starts with "CFM_DOCUMENT_ID:" then return text 17 thru -1 of markerName
         end repeat
@@ -135,7 +147,7 @@ on figureIndex(p)
         set slideIDs to get slide ID of every slide of p
         set shapeNames to {}
         repeat with slideIndex from 1 to count slideIDs
-            set end of shapeNames to get name of every shape of slide slideIndex of p
+            set end of shapeNames to my shapeNamesOf(slide slideIndex of p)
         end repeat
     end tell
     return {slideIDs, shapeNames}
@@ -397,7 +409,7 @@ on run argv
             end if
             set s to slide (item 1 of item 1 of newMatches) of p
             set name of shape (item 6 of argv) of s to item 4 of argv
-            set pictureNames to get name of every shape of s
+            set pictureNames to my shapeNamesOf(s)
             repeat with pictureIndex from (count pictureNames) to 1 by -1
                 if item pictureIndex of pictureNames is "CFM_OLE_ANCHOR:" & (item 3 of argv) then delete shape pictureIndex of s
             end repeat
@@ -420,7 +432,7 @@ on run argv
             set matches to {}
             repeat with slideIndex from 1 to (count of slides of p)
                 set s to slide slideIndex of p
-                set pictureNames to get name of every shape of s
+                set pictureNames to my shapeNamesOf(s)
                 repeat with pictureIndex from 1 to (count pictureNames)
                     if my matchesSource(item pictureIndex of pictureNames, item 3 of argv) then set end of matches to {s, shape pictureIndex of s}
                 end repeat
@@ -429,7 +441,7 @@ on run argv
             set s to item 1 of item 1 of matches
             set oldPic to item 2 of item 1 of matches
             set dataBoxes to {}
-            set pictureNames to get name of every shape of s
+            set pictureNames to my shapeNamesOf(s)
             repeat with pictureIndex from 1 to (count pictureNames)
                 if item pictureIndex of pictureNames is dataName then set end of dataBoxes to shape pictureIndex of s
             end repeat

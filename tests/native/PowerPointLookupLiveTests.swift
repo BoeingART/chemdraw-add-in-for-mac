@@ -73,6 +73,8 @@ private final class LookupAutomation: NativeAutomation {
                             make new text box at end of s with properties {name:("CFM lookup filler " & i & " " & j), left position:10, top:10, width:20, height:20}
                         end repeat
                     end repeat
+                    -- Keep an unrelated zero-shape slide throughout paste, selection and save.
+                    make new slide at end of p with properties {layout:slide layout blank}
                     go to slide view of active window number 1
                     activate
                     return name of p
@@ -91,6 +93,13 @@ private final class LookupAutomation: NativeAutomation {
             try FileManager.default.createDirectory(at:paste,withIntermediateDirectories:true)
             try source.write(to:paste.appendingPathComponent("source.cdx"))
             try bridge.paste("powerpoint",snapshot:paste)
+            let counts = try automation.script("""
+            tell application id "com.microsoft.Powerpoint"
+                set p to presentation (item 1 of argv)
+                return ((count shapes of slide 1 of p) as text) & tab & ((count shapes of last slide of p) as text)
+            end tell
+            """,[name])
+            try require(counts == "\(shapesPerSlide+1)\t0","Paste must insert exactly one object and leave the blank slide empty")
             let document = try automation.office("context","powerpoint",[UUID().uuidString.lowercased()])
             var tag = try automation.office("selected","powerpoint",[])
             let id = try objectID(tag)

@@ -84,9 +84,17 @@ func activatePowerPointWindow(_ ax:AXUIElement,title:String) -> Bool {
 if CommandLine.arguments.count == 4 && ["--open-document","--open-document-background"].contains(CommandLine.arguments[1]) {
     let identifier = CommandLine.arguments[2]
     let document = URL(fileURLWithPath: CommandLine.arguments[3])
-    let applicationURL = identifier.hasPrefix("/") ? URL(fileURLWithPath: identifier) : NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier)
+    let applicationURL: URL?
+    if identifier.hasPrefix("/") {
+        let url = URL(fileURLWithPath: identifier)
+        applicationURL = ChemDrawApplication.inspect(url) == nil ? nil : url
+    } else if let host = OfficeHost(bundle: identifier) {
+        applicationURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: host.bundle)
+    } else {
+        applicationURL = nil
+    }
     guard FileManager.default.fileExists(atPath: document.path),
-          let application = applicationURL, ChemDrawApplication.inspect(application) != nil else {
+          let application = applicationURL else {
         fputs(L("native.000"), stderr)
         exit(2)
     }
@@ -369,7 +377,13 @@ func selectedOfficeFigure(_ host: String) -> (tag:String,reference:String?)? {
                     if tagText starts with "ChemOffice Drawing:" and (length of tagText) >= markerLength then
                         set markerPrefix to text 1 thru markerLength of tagText
                         repeat with slideIndex from 1 to count slides of p
-                            repeat with otherTag in (get name of every shape of slide slideIndex of p)
+                            set s to slide slideIndex of p
+                            set namesList to get name of every shape of s
+                            if namesList is missing value then
+                                if (count shapes of s) > 0 then return ""
+                                set namesList to {}
+                            end if
+                            repeat with otherTag in namesList
                                 if otherTag is markerPrefix or otherTag starts with markerPrefix & ":" then set markerCount to markerCount + 1
                             end repeat
                             if markerCount > 1 then exit repeat

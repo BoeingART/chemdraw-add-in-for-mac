@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.2 — 2026-12-02
+
+- Fix error -1708 when pasting or opening a ChemDraw structure in a PowerPoint presentation containing a slide with no shapes (issue #4).
+
 ## 2.0.1 — 2026-11-11
 
 - First stable release in the 2.0 series, bringing native ChemDraw OLE paste and editing to Office for Mac. Word and PowerPoint have live application checks; Excel has file-format and transaction checks, with application testing pending.
