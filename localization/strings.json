@@ -2148,8 +2148,8 @@
     "element": "h1"
   },
   "installer.welcome.1": {
-    "zh": "2.0.2 · Apple Silicon + Intel · macOS 12 或更新",
-    "en": "2.0.2 · Apple Silicon + Intel · macOS 12 or later",
+    "zh": "2.0.3 · Apple Silicon + Intel · macOS 12 或更新",
+    "en": "2.0.3 · Apple Silicon + Intel · macOS 12 or later",
     "locations": [
       "packaging/Welcome.html"
     ],
@@ -2157,8 +2157,8 @@
     "element": "p"
   },
   "installer.welcome.2": {
-    "zh": "PowerPoint 文稿中即使有完全空白的幻灯片，也可以正常粘贴和打开 ChemDraw 结构。",
-    "en": "Paste and open ChemDraw structures in PowerPoint presentations that contain empty slides.",
+    "zh": "减少检测 ChemDraw 安装状态时触发的后台聚焦活动。",
+    "en": "Reduces background Spotlight activity during ChemDraw installation checks.",
     "locations": [
       "packaging/Welcome.html"
     ],
