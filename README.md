@@ -6,13 +6,17 @@ English | [简体中文](README_CN.md)
 
 # ChemDraw Add-in for Mac
 
-[Download 2.0.2](https://github.com/BoeingART/chemdraw-add-in-for-mac/releases/tag/v2.0.2) · [Installation guide](docs/installation.md) · [Changelog](CHANGELOG.md) · [Quick start and FAQ](docs/editable-chemdraw-office-mac.md)
+[Download latest release](https://github.com/BoeingART/chemdraw-add-in-for-mac/releases/latest) · [Installation guide](docs/installation.md) · [Changelog](CHANGELOG.md) · [Quick start and FAQ](docs/editable-chemdraw-office-mac.md)
 
 </div>
 
 **Editable ChemDraw structures in Microsoft Word, PowerPoint and Excel for Mac.**
 
 Copy a chemical structure in ChemDraw, paste an editable drawing into Office, and double-click it to keep editing. Open existing Windows ChemDraw OLE objects in Mac ChemDraw and save changes back to the original Office document while keeping the editor open. Each drawing retains its editable source and preview.
+
+## Version 2.0.3
+
+Reduces background Spotlight activity by removing recurring Spotlight queries from ChemDraw installation checks.
 
 ## Version 2.0.2
 
@@ -38,7 +42,7 @@ Word and PowerPoint have application-level paste, open and save validation recor
 
 Requires **macOS 12 or later**, **ChemDraw** and **Office for Mac**, installed and activated separately. Word, PowerPoint and Excel are supported.
 
-1. Download the universal DMG from the [2.0.2 release](https://github.com/BoeingART/chemdraw-add-in-for-mac/releases/tag/v2.0.2), open it, and drag the app into **Applications**. It supports Apple Silicon and Intel Macs. When replacing an older version, finish the current structure edit and quit the add-in first.
+1. Download the universal DMG from the [latest release](https://github.com/BoeingART/chemdraw-add-in-for-mac/releases/latest), open it, and drag the app into **Applications**. It supports Apple Silicon and Intel Macs. When replacing an older version, finish the current structure edit and quit the add-in first.
 2. Open the installed app. First-run **Add-in Setup** checks file access for Word, PowerPoint and Excel, Accessibility, and paste-helper readiness. Only installed Office hosts are required.
 3. Allow the requested access. Setup registers the add-ins, verifies writing and read-back, and starts the helper automatically. Click **Done** when ready.
 4. For later updates, choose **Check for Updates** from the menu bar. After confirmation, the app downloads its update, replaces itself and reopens automatically. Existing permissions, certificates and drafts are retained. An active structure edit finishes before the update continues. If an older version reports an architecture error during installation, install the 2.0.2 DMG manually.

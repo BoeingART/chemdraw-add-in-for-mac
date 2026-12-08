@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.3 — 2026-12-08
+
+- Remove recurring Spotlight queries from ChemDraw installation checks to prevent repeated background CPU spikes.
+
 ## 2.0.2 — 2026-12-02
 
 - Fix error -1708 when pasting or opening a ChemDraw structure in a PowerPoint presentation containing a slide with no shapes (issue #4).

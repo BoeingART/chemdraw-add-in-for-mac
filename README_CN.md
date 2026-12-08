@@ -6,13 +6,17 @@
 
 # ChemDraw Add-in for Mac
 
-[下载 2.0.2](https://github.com/BoeingART/chemdraw-add-in-for-mac/releases/tag/v2.0.2) · [安装指南](docs/installation.md) · [更新记录](CHANGELOG.md) · [快速入门与常见问题](docs/editable-chemdraw-office-mac_CN.md)
+[下载最新版](https://github.com/BoeingART/chemdraw-add-in-for-mac/releases/latest) · [安装指南](docs/installation.md) · [更新记录](CHANGELOG.md) · [快速入门与常见问题](docs/editable-chemdraw-office-mac_CN.md)
 
 </div>
 
 **在 Mac 版 Microsoft Word、PowerPoint 和 Excel 中粘贴、打开并继续编辑 ChemDraw 化学结构。**
 
 在 ChemDraw 中复制化学结构，即可将可编辑的绘图粘贴到 Office，双击后继续编辑。也可以在 Mac ChemDraw 中打开已有的 Windows ChemDraw OLE 对象，保存后将修改同步回原 Office 文档，并保持编辑窗口打开。每个绘图都保留可编辑的源数据和预览图。
+
+## 2.0.3 版本
+
+移除 ChemDraw 安装检测中的周期性聚焦查询，减少后台聚焦活动。
 
 ## 2.0.2 版本
 
@@ -38,7 +42,7 @@ Word 和 PowerPoint 已有粘贴、打开与保存的实机验证记录。Excel 
 
 需要 **macOS 12 或更高版本**，以及已单独安装并激活的 **ChemDraw** 和 **Office for Mac**。支持 Word、PowerPoint 和 Excel。
 
-1. 从 [2.0.2 发布页](https://github.com/BoeingART/chemdraw-add-in-for-mac/releases/tag/v2.0.2)下载通用 DMG，打开后将应用拖到旁边的 **Applications** 文件夹。安装包适用于 Apple 芯片和 Intel Mac。从旧版迁移时，先完成当前结构编辑并退出插件，再替换应用。
+1. 从 [最新发布页](https://github.com/BoeingART/chemdraw-add-in-for-mac/releases/latest)下载通用 DMG，打开后将应用拖到旁边的 **Applications** 文件夹。安装包适用于 Apple 芯片和 Intel Mac。从旧版迁移时，先完成当前结构编辑并退出插件，再替换应用。
 2. 首次打开应用，“**设置加载项**”会分别检查 Word、PowerPoint、Excel 文件访问、辅助功能及助手就绪状态，只配置已安装的 Office 应用。
 3. 按系统提示确认授权。程序会自动注册加载项、验证目录写入与读回并启动助手，检查通过后点击“**完成**”。
 4. 后续在菜单栏选择“**检查更新**”，确认后会自动下载、替换应用并重新打开，保留已有授权、连接证书和草稿。正在编辑的结构会等待编辑结束后再更新。如果旧版在安装更新时提示架构错误，请手动安装 2.0.2 DMG。

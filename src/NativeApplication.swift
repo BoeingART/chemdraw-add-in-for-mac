@@ -12,6 +12,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
         super.init()
     }
     let setupQueue = DispatchQueue(label:"ChemDraw Add-in for Mac installation checks")
+    private var chemDrawInstallation = ChemDrawInstallationCheck() // Accessed only on setupQueue.
     var setupStatus: NSTextField!
     var configurationButtons = [NSButton]()
     var helperButton: NSButton!
@@ -472,7 +473,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
         // Protected-container requests can wait for macOS consent. Keep the UI responsive.
         setupQueue.async { [self] in
             let hosts = OfficeHost.names.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier:NativePaths.officeBundles[$0]!) != nil }
-            let hasChemDraw = !ChemDrawApplication.installed().isEmpty
+            let hasChemDraw = chemDrawInstallation.hasInstallation(force:force)
             let installer = NativeInstaller(root:root,hosts:hosts)
             var failure: String?
             var repairFailure: String?

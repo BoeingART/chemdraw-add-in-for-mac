@@ -38,7 +38,7 @@ Native CDX uses the `CFM2` envelope; legacy XML retains `CFM1`. Both include ide
 
 No keystroke text or general clipboard history is logged. Explicitly pasted chemistry is retained locally in `work/pastes` for recovery. Normal logs contain identity, document path, gestures, errors, source hashes, and focus evidence. Optional `CFM_DIAGNOSTICS=1` additionally records pointer targets and close-button hit-test coordinates; it is off by default.
 
-`src/ChemDrawDiscovery.swift` discovers application bundles in standard application folders and Spotlight-indexed locations, sorts versions numerically, and selects the newest installation. Launching, scripting, running-application checks, and window activation use its exact application path. Each editing session retains that choice so installing a different version cannot redirect a pending save.
+`src/ChemDrawDiscovery.swift` discovers application bundles in standard application folders and through Launch Services registrations, sorts versions numerically, and selects the newest installation. Background setup checks revalidate the last known installation and limit retries while ChemDraw is missing. Launching, scripting, running-application checks, and window activation use the selected application's exact path. Each editing session retains that choice so installing a different version cannot redirect a pending save.
 
 
 ## Open documents and source revisions (1.0.4)
