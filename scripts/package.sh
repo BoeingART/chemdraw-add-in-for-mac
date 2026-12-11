@@ -31,7 +31,7 @@ mkdir -p "$CFM_APP/Contents/MacOS" "$CFM_APP/Contents/Resources/build" "$CFM_STA
 cp "$PROJECT_DIR/packaging/Info.plist" "$CFM_APP/Contents/Info.plist"
 cp "$PROJECT_DIR/build/chemoffice-app" "$CFM_APP/Contents/MacOS/$CFM_EXECUTABLE"
 cp "$PROJECT_DIR/build/chemoffice" "$PROJECT_DIR/build/event-monitor" "$PROJECT_DIR/build/chemdraw-renderer" "$CFM_APP/Contents/Resources/build/"
-cp -R "$PROJECT_DIR/office" "$CFM_APP/Contents/Resources/"
+/usr/bin/rsync -r --exclude='.DS_Store' "$PROJECT_DIR/office/" "$CFM_APP/Contents/Resources/office/"
 mkdir -p "$CFM_APP/Contents/Resources/assets"
 cp "$PROJECT_DIR/assets/demo.cdxml" "$PROJECT_DIR/assets/ole-transport.pptx" "$CFM_APP/Contents/Resources/assets/"
 cp "$PROJECT_DIR/assets/banner.svg" "$PROJECT_DIR/build/branding/menu-bar-icon.png" "$CFM_APP/Contents/Resources/assets/"
