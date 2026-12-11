@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.4 — 2026-12-11
+
+- Preserve the displayed width of corner-resized ChemDraw structures in Word when edits are saved back (issue #6).
+
 ## 2.0.3 — 2026-12-08
 
 - Remove recurring Spotlight queries from ChemDraw installation checks to prevent repeated background CPU spikes.

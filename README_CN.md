@@ -14,6 +14,10 @@
 
 在 ChemDraw 中复制化学结构，即可将可编辑的绘图粘贴到 Office，双击后继续编辑。也可以在 Mac ChemDraw 中打开已有的 Windows ChemDraw OLE 对象，保存后将修改同步回原 Office 文档，并保持编辑窗口打开。每个绘图都保留可编辑的源数据和预览图。
 
+## 2.0.4 版本
+
+在 Word 中拖动角点缩放嵌入的 ChemDraw 结构后，再到 ChemDraw 编辑并保存，Word 会保留调整后的显示宽度。 [#6](https://github.com/BoeingART/chemdraw-add-in-for-mac/issues/6)
+
 ## 2.0.3 版本
 
 移除 ChemDraw 安装检测中的周期性聚焦查询，减少后台聚焦活动。

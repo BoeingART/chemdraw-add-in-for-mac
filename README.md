@@ -14,6 +14,10 @@ English | [简体中文](README_CN.md)
 
 Copy a chemical structure in ChemDraw, paste an editable drawing into Office, and double-click it to keep editing. Open existing Windows ChemDraw OLE objects in Mac ChemDraw and save changes back to the original Office document while keeping the editor open. Each drawing retains its editable source and preview.
 
+## Version 2.0.4
+
+After you drag a corner to resize an embedded ChemDraw structure in Word, editing and saving it in ChemDraw now preserves the width you chose in Word. [#6](https://github.com/BoeingART/chemdraw-add-in-for-mac/issues/6)
+
 ## Version 2.0.3
 
 Reduces background Spotlight activity by removing recurring Spotlight queries from ChemDraw installation checks.

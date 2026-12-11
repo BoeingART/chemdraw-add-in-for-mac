@@ -2148,8 +2148,8 @@
     "element": "h1"
   },
   "installer.welcome.1": {
-    "zh": "2.0.3 · Apple Silicon + Intel · macOS 12 或更新",
-    "en": "2.0.3 · Apple Silicon + Intel · macOS 12 or later",
+    "zh": "2.0.4 · Apple Silicon + Intel · macOS 12 或更新",
+    "en": "2.0.4 · Apple Silicon + Intel · macOS 12 or later",
     "locations": [
       "packaging/Welcome.html"
     ],
@@ -2157,8 +2157,8 @@
     "element": "p"
   },
   "installer.welcome.2": {
-    "zh": "减少检测 ChemDraw 安装状态时触发的后台聚焦活动。",
-    "en": "Reduces background Spotlight activity during ChemDraw installation checks.",
+    "zh": "在 Word 中拖动角点缩放嵌入的 ChemDraw 结构后，再到 ChemDraw 编辑并保存，Word 会保留调整后的显示宽度。",
+    "en": "After you drag a corner to resize an embedded ChemDraw structure in Word, editing and saving it in ChemDraw now preserves the width you chose in Word.",
     "locations": [
       "packaging/Welcome.html"
     ],
