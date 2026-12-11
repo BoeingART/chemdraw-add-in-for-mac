@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import Cocoa
 
-// Explicit live acceptance: creates and closes only its own unsaved Word document.
+// Explicit live acceptance using disposable Word documents.
 private final class WordWindowObserver {
     private let baseline: Set<UInt32>
     private let lock = NSLock()
@@ -45,6 +45,7 @@ private final class WordUpdateAutomation: NativeAutomation {
     private(set) var visibleUpdateWindows = Set<UInt32>()
 
     var grantSeconds: TimeInterval = 0
+    var expectedTransportWidth: Double?
     var fault: String?
     var checkBody: (() throws -> Void)?
     private var usesNativeCache: Bool { ProcessInfo.processInfo.environment["CFM_WORD_TEST_NATIVE_CACHE"] == "1" }
@@ -60,7 +61,20 @@ private final class WordUpdateAutomation: NativeAutomation {
             // Grant Word this development URL before timing its import. The
             // installed helper writes directly into Word's own cache instead.
             try command(monitor, ["--open-document-background", OfficeHost.word.bundle, path])
+            let width: String?
+            do {
+                width = action == "ole-update-stage" ? try script("""
+                tell application id "com.microsoft.Word" to return width of inline shape 1 of document (item 1 of argv)
+                """, [URL(fileURLWithPath:path).lastPathComponent]) : nil
+            } catch {
+                _ = try? super.office("ole-transport-close", host, [path])
+                throw error
+            }
             _ = try super.office("ole-transport-close", host, [path])
+            if let width, let expectedTransportWidth {
+                let points = Double(width.replacingOccurrences(of:",",with:"."))
+                try require(abs((points ?? 0) - expectedTransportWidth) <= 0.5, "Word imported the replacement DOCX at \(width) pt, expected \(expectedTransportWidth) pt")
+            }
             grantSeconds += Date().timeIntervalSince(started)
         }
         if host == "word", action == "ole-update-stage" {
@@ -95,6 +109,10 @@ private final class WordUpdateAutomation: NativeAutomation {
     }
 
     static func run() throws {
+        if CommandLine.arguments.dropFirst() == ["--corner-drag"] {
+            try verifyCornerDrag()
+            return
+        }
         try require(CommandLine.arguments.count == 3, "Use <first.cdx> <second.cdx> with two different valid CDX sources")
         let sources = try CommandLine.arguments.dropFirst().map { try Data(contentsOf:URL(fileURLWithPath:$0)) }
         for source in sources { try validateSource(source) }
@@ -138,6 +156,7 @@ private final class WordUpdateAutomation: NativeAutomation {
         end tell
         """, [])
         try bridge.begin("word", tag:tag, reference:document)
+        automation.expectedTransportWidth = 96
         let session = bridge.session!, path = URL(fileURLWithPath:session.path)
         defer { try? automation.closeWithoutActivation(path) }
         let body = try wordBody(automation, name:name)
@@ -228,6 +247,63 @@ private final class WordUpdateAutomation: NativeAutomation {
         let reportPath = bridge.work.deletingLastPathComponent().appendingPathComponent("timings.json")
         try JSONSerialization.data(withJSONObject:report, options:[.prettyPrinted,.sortedKeys]).write(to:reportPath)
         print("PASS Word OLE update acceptance; timings:", reportPath.path)
+    }
+
+    // Interactive path for Word's corner handles and ChemDraw's native save.
+    // Run zsh scripts/test-word-ole-update.sh --corner-drag in a terminal.
+    private static func verifyCornerDrag() throws {
+        let root = URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
+        let automation = WordUpdateAutomation(root:root)
+        defer { automation.closeTestScratchDocuments() }
+        let id = UUID().uuidString.lowercased()
+        let bridge = NativeBridge(root:root.appendingPathComponent("build/word-update-acceptance/"+id),automation:automation)
+        try bridge.prepare()
+        let fixture = root.appendingPathComponent("tests/fixtures/clipboard-ethanol.cdx")
+        let source = try Data(contentsOf:fixture), marker = try figureMarker(id,source:source)
+        let preview = bridge.work.appendingPathComponent("original.png")
+        try automation.savedSnapshot(fixture,preview)
+        let vector = try Data(contentsOf:preview.deletingPathExtension().appendingPathExtension("svg"))
+        let object = try ChemDrawOLE.create(source:source,preview:Data(contentsOf:preview))
+        let file = bridge.work.appendingPathComponent("Corner-drag-"+id+".docx")
+        try ChemDrawOLE.wordTransport(object:object,vector:vector,marker:marker).write(to:file)
+        try command(automation.monitor,["--open-document",OfficeHost.word.bundle,file.path])
+        defer { _ = try? automation.office("ole-transport-close","word",[file.path]) }
+        _ = try automation.office("activate","word",[file.path,id])
+        func displayWidth() throws -> Double {
+            let fields = try automation.office("inspect","word",[file.path,id]).components(separatedBy:"\t")
+            guard fields.count == 3, let width = Double(fields[1].replacingOccurrences(of:",",with:".")), width > 0 else {
+                throw ChemOfficeError("Word did not return the displayed width")
+            }
+            return width
+        }
+        let initial = try displayWidth()
+        print("Drag a corner of the selected test OLE inward in Word, release it, then press Return here.")
+        _ = readLine()
+        let resized = try displayWidth()
+        try require(resized < initial - 1,"The test OLE was not shrunk in Word")
+        automation.expectedTransportWidth = resized
+        try bridge.begin("word",tag:marker,reference:file.path)
+        guard let session = bridge.session else { throw ChemOfficeError("Missing ChemDraw test session") }
+        let path = URL(fileURLWithPath:session.path)
+        defer { try? automation.closeWithoutActivation(path) }
+        let delivered = DispatchSemaphore(value:0)
+        var saved: SavedDrawingChange?
+        let watcher = NativeSavedChanges(state:bridge.state) { change in
+            guard saved == nil else { return }
+            saved = change
+            delivered.signal()
+        }
+        watcher.start()
+        print("Word resized from \(initial) to \(resized) pt. Edit the test drawing in ChemDraw and press Command-S.")
+        let result = delivered.wait(timeout:.now()+180)
+        watcher.stop()
+        try require(result == .success,"Timed out waiting for a native ChemDraw save")
+        guard let saved, saved.source != source else { throw ChemOfficeError("The edit did not change the source") }
+        try bridge.save(saved)
+        let final = try displayWidth()
+        try require(abs(final - resized) <= 0.5,"Updated Word OLE measured \(final) pt, expected \(resized) pt")
+        try require(try CompoundFile(automation.captureOLE(session.document,target:id,host:"word")).chemdrawSource() == saved.source,"Word did not receive the edited CDX")
+        print("PASS corner drag and native ChemDraw save: Word width \(resized) -> \(final) pt")
     }
 
     private static func wordBody(_ automation: NativeAutomation, name: String) throws -> String {

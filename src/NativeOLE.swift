@@ -540,14 +540,14 @@ func powerPointSlideParts(_ archive:OfficeArchive) throws -> [String] {
 extension ChemDrawOLE {
     // Word imports the bookmarked object range directly, without opening a
     // transport window or changing the user's document path or section setup.
-    static func wordTransport(object:Data,vector:Data,marker:String,bookmark:String = "ChemOfficeOLE",preview:Data? = nil) throws -> Data {
+    static func wordTransport(object:Data,vector:Data,marker:String,bookmark:String = "ChemOfficeOLE",preview:Data? = nil,width:Double = 320) throws -> Data {
         _ = try CompoundFile(object).chemdrawSource()
-        let height = 320 * (try svgAspect(vector))
+        let height = width * (try svgAspect(vector))
         // Independent transport imports must not collide in Word's OLE cache.
         // These are transport identities, not the original live object's ID.
         let identity = UInt32.random(in:1...UInt32(Int32.max))
         let shapeID = "_x0000_i\(identity)", objectID = "_\(identity)"
-        let shape = element("v:shape",["id":shapeID,"type":"#_x0000_t75","alt":marker,"style":"width:320pt;height:\(height)pt","o:ole":""])
+        let shape = element("v:shape",["id":shapeID,"type":"#_x0000_t75","alt":marker,"style":"width:\(width)pt;height:\(height)pt","o:ole":""])
         shape.addChild(element("v:imagedata",["r:id":"rIdPNG","o:title":""]))
         let body = """
         <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"><w:body><w:p><w:bookmarkStart w:id="1" w:name="\(bookmark)"/><w:r><w:object><v:shapetype id="_x0000_t75" coordsize="21600,21600" o:spt="75" o:preferrelative="t" filled="f" stroked="f"><v:path o:extrusionok="f" o:connecttype="rect"/><o:lock v:ext="edit" aspectratio="t"/></v:shapetype>\(shape.xmlString)<o:OLEObject Type="Embed" ProgID="ChemDraw.Document.6.0" ShapeID="\(shapeID)" DrawAspect="Content" ObjectID="\(objectID)" r:id="rIdOLE"/></w:object></w:r><w:bookmarkEnd w:id="1"/></w:p><w:sectPr/></w:body></w:document>

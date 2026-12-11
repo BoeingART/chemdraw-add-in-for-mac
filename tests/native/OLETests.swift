@@ -76,9 +76,14 @@ import Cocoa
             let native = try xml(archive.read(part))
             try check(try nodes(native,"//*[local-name()='OLEObject' or local-name()='oleObject']").count == 1,"\(host) transport duplicated the OLE")
             if host == "word" {
+                try check(figure.dimensions[0] == 320 * 12700,"New Word OLE did not use the default width")
                 let second = file.deletingPathExtension().appendingPathExtension("second.docx")
                 defer { try? FileManager.default.removeItem(at:second) }
-                try ChemDrawOLE.wordTransport(object:original,vector:blankDrawingSVG(),marker:marker).write(to:second)
+                let wide = Data("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 4 3\"><rect width=\"4\" height=\"3\"/></svg>".utf8)
+                let width = 96.2
+                try ChemDrawOLE.wordTransport(object:original,vector:wide,marker:marker,width:width).write(to:second)
+                let resized = try readSavedFigure(second.path,host:host,id:id)
+                try check(resized.dimensions == [width * 12700, width * 0.75 * 12700],"Replacement Word OLE lost the target width or edited proportions")
                 let other = try xml(OfficeArchive(second).read(part))
                 let firstObject = try nodes(native,"//*[local-name()='OLEObject']")[0]
                 let secondObject = try nodes(other,"//*[local-name()='OLEObject']")[0]

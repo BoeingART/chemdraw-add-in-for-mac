@@ -328,7 +328,11 @@ class NativeAutomation: ChemistryAutomation {
             let transport = directory.appendingPathComponent("ole-"+UUID().uuidString).appendingPathExtension("docx")
             defer { try? FileManager.default.removeItem(at:transport) }
             let source = try CompoundFile(object).chemdrawSource()
-            try ChemDrawOLE.wordTransport(object:object,vector:vector,marker:pending,bookmark:bookmark,preview:transportPreview(vector)).write(to:transport,options:.atomic)
+            let target = try office("inspect","word",Array(arguments.prefix(2))).components(separatedBy:"\t")
+            guard target.count == 3, let width = Double(target[1].replacingOccurrences(of:",",with:".")),
+                  width.isFinite, width > 0 else { throw ChemOfficeError(L("native.134")) }
+            // Word may retain the imported VML dimensions across the staged OLE paste.
+            try ChemDrawOLE.wordTransport(object:object,vector:vector,marker:pending,bookmark:bookmark,preview:transportPreview(vector),width:width).write(to:transport,options:.atomic)
             var preparation = [String](), staged = false
             do {
                 // Stage and size outside the user's document. The hidden Word
@@ -341,6 +345,8 @@ class NativeAutomation: ChemistryAutomation {
                 try require(try CompoundFile(clipboardOLE()).chemdrawSource() == source,L("ole.clipboard"))
                 let fields = try office("ole-update-replace","word",arguments+[scratch]+Array(preparation.prefix(2))+[pending]).components(separatedBy:"\t")
                 try require(fields.count == 3 && fields[0] == arguments[2],L("ole.clipboard"))
+                guard let pastedWidth = Double(fields[1].replacingOccurrences(of:",",with:".")),
+                      abs(pastedWidth - width) <= 0.5 else { throw ChemOfficeError(L("native.134")) }
                 try require(try CompoundFile(clipboardOLE()).chemdrawSource() == source,L("ole.clipboard"))
                 NSPasteboard.general.clearContents()
                 let hint = try office("ole-update-release","word",[scratch,arguments[0]]).components(separatedBy:"\t")
