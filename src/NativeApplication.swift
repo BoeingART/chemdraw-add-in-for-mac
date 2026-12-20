@@ -13,6 +13,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
     }
     let setupQueue = DispatchQueue(label:"ChemDraw Add-in for Mac installation checks")
     private var chemDrawInstallation = ChemDrawInstallationCheck() // Accessed only on setupQueue.
+    private var verifiedHosts = Set<String>() // Accessed only on setupQueue.
     var setupStatus: NSTextField!
     var configurationButtons = [NSButton]()
     var helperButton: NSButton!
@@ -458,12 +459,13 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
             }
         } else { latestActivity = nil }
         let ready = readyForUse
-        renderSetup(ready:ready)
+        if setupWindow.isVisible || !ready || force { renderSetup(ready:ready) }
         if let stagedUpdate, !applyingUpdate && !updateRetryRequiresAction {
             let status = (try? Data(contentsOf:work.appendingPathComponent("monitor-state.json"))).flatMap { try? JSONSerialization.jsonObject(with:$0) as? [String:Any] } ?? [:]
             if UpdateInstallationPolicy.canInstall(activity:latestActivity,state:status) { offerUpdateInstallation(stagedUpdate.0,stagedUpdate.1); return }
         }
-        guard !checking, force || officeAccessRepairRequested || Date().timeIntervalSince(lastCheck) >= (ready ? 15 : 1) else { return }
+        let checkInterval: TimeInterval = requirements.satisfied ? (setupWindow.isVisible ? 15 : 60) : 1
+        guard !checking, force || officeAccessRepairRequested || Date().timeIntervalSince(lastCheck) >= checkInterval else { return }
         checking = true; lastCheck = Date()
         let repairOfficeAccess = officeAccessRepairRequested
         officeAccessRepairRequested = false
@@ -481,7 +483,14 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
                 do { try NativeInstaller.resetOfficeFileAccess(bundleIdentifier:bundleIdentifier) }
                 catch { repairFailure = error.localizedDescription }
             }
-            do { _ = try installer.install(report:false) } catch { failure = error.localizedDescription }
+            if force || repairOfficeAccess { verifiedHosts.removeAll() }
+            do {
+                _ = try installer.install(report:false,verifiedHosts:verifiedHosts)
+                verifiedHosts = Set(hosts).subtracting(installer.hostIssues.keys)
+            } catch {
+                verifiedHosts.removeAll()
+                failure = error.localizedDescription
+            }
             DispatchQueue.main.async { [self] in
                 checking = false
                 officeAccessRepairInProgress = false

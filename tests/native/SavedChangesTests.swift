@@ -78,6 +78,50 @@ import Foundation
             try require(found.count == 1 && found[0].path == source.path && found[0].source == saved,"Wrong saved snapshot was emitted")
             try require(delivered.wait(timeout:.now()+0.6) == .timedOut,"Observer repeatedly emitted the same save")
         }
+        try check("Quiet edits skip content reads, then busy, in-place and replacement saves follow the active session") {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+            defer { try? FileManager.default.removeItem(at:root) }
+            let file = root.appendingPathComponent("drawing.cdxml")
+            let monitor = root.appendingPathComponent("state.json")
+            try old.write(to:file)
+            var current = state; current["path"] = file.path
+            func update() throws { try JSONSerialization.data(withJSONObject:current).write(to:monitor,options:.atomic) }
+            try update()
+            let signal = DispatchSemaphore(value:0), lock = NSLock()
+            var reads = 0, results = [SavedDrawingChange]()
+            let watcher = NativeSavedChanges(state:monitor,readSource:{ url in
+                lock.lock(); reads += 1; lock.unlock()
+                return try Data(contentsOf:url)
+            }) { change in
+                lock.lock(); results.append(change); lock.unlock()
+                signal.signal()
+            }
+            watcher.start(); defer { watcher.stop() }
+            for i in 0..<8 { try Data([UInt8(i)]).write(to:root.appendingPathComponent("unrelated"),options:.atomic) }
+            try require(signal.wait(timeout:.now()+0.4) == .timedOut,"Unrelated writes emitted a save")
+            lock.lock(); let initial = reads; lock.unlock()
+            try require(initial == 1,"Unchanged file was repeatedly read")
+            current["busy"] = true; try update()
+            try saved.write(to:file)
+            try require(signal.wait(timeout:.now()+0.3) == .timedOut,"Busy transaction received a premature save")
+            current["busy"] = false; try update()
+            try require(signal.wait(timeout:.now()+2) == .success,"Missing post-transaction save")
+            try next.write(to:file,options:.atomic)
+            try require(signal.wait(timeout:.now()+2) == .success,"Atomic replacement was missed")
+            try old.write(to:file)
+            try saved.write(to:file)
+            try require(signal.wait(timeout:.now()+2) == .success,"In-place write to the replacement was missed")
+            let second = root.appendingPathComponent("second.cdxml")
+            try old.write(to:second)
+            current["id"] = "two"; current["path"] = second.path; try update()
+            try next.write(to:file); try saved.write(to:second)
+            try require(signal.wait(timeout:.now()+2) == .success,"Switching sessions lost the save")
+            lock.lock(); let got = results; lock.unlock()
+            try require(got.map(\.source) == [saved,next,saved,saved] && got.last?.id == "two","Stale or repeated change")
+            try Data("{}".utf8).write(to:monitor,options:.atomic); try next.write(to:second)
+            try require(signal.wait(timeout:.now()+0.3) == .timedOut,"Closed session delivered a save")
+        }
         print("Passed \(count) saved-document observation checks")
     }
 }

@@ -6,11 +6,20 @@ end matchesSource
 -- PowerPoint can return missing value for the names of a slide with no shapes.
 on shapeNamesOf(slideRef)
     tell application id "com.microsoft.Powerpoint"
-        set namesList to get name of every shape of slideRef
-        if namesList is missing value then
-            if (count shapes of slideRef) is 0 then return {}
-            error "Ambiguous or missing original PowerPoint figure"
-        end if
+        try
+            set namesList to get name of every shape of slideRef
+            if class of namesList is list and namesList does not contain missing value then return namesList
+        on error messageText number errorNumber
+            if errorNumber is not -1708 and errorNumber is not -1728 then error messageText number errorNumber
+        end try
+        -- A missing bulk result on one slide must not hide every other
+        -- drawing. Recover all names in order or fail before any mutation.
+        set namesList to {}
+        repeat with i from 1 to count shapes of slideRef
+            set shapeName to get name of shape i of slideRef
+            if shapeName is missing value then error "Ambiguous or missing original PowerPoint figure"
+            set end of namesList to shapeName
+        end repeat
         return namesList
     end tell
 end shapeNamesOf
@@ -23,21 +32,6 @@ on selectedOLETag()
         set tagText to name of pic
         set isGroup to shape type of pic is shape type group
         if not isGroup and shape type of pic is not shape type embedded OLE control then return tagText
-        -- PowerPoint preserves shape names when pasting OLE copies. Count the
-        -- drawing UUID across slides, including copies with another revision.
-        set markerLength to (length of "ChemOffice Drawing:") + 36
-        if tagText starts with "ChemOffice Drawing:" and (length of tagText) >= markerLength then
-            set markerPrefix to text 1 thru markerLength of tagText
-            set markerCount to 0
-            set p to active presentation
-            repeat with slideIndex from 1 to count slides of p
-                repeat with otherTag in my shapeNamesOf(slide slideIndex of p)
-                    if otherTag is markerPrefix or otherTag starts with markerPrefix & ":" then set markerCount to markerCount + 1
-                end repeat
-                if markerCount > 1 then exit repeat
-            end repeat
-            if markerCount is 1 then return tagText
-        end if
         set locationTag to "ChemOffice OLE Selection:" & (slide ID of slide of view of active window as string) & ":at:" & (z order position of pic as string) & ":"
         if isGroup then set locationTag to locationTag & "group:"
         return locationTag & tagText
@@ -143,28 +137,45 @@ end contextID
 -- support a nested `name of every shape of every slide` query, so read once per
 -- slide. Resolve types only for matching raw OLE candidates, never every shape.
 on figureIndex(p)
+    return my scopedFigureIndex(p, "")
+end figureIndex
+
+-- Located selections include a persistent slide ID. Keep the real slide
+-- indices but never ask PowerPoint for shapes on unrelated slides.
+on scopedFigureIndex(p, targetText)
+    set located to targetText starts with "ChemOffice OLE Selection:"
     tell application id "com.microsoft.Powerpoint"
         set slideIDs to get slide ID of every slide of p
         set shapeNames to {}
         repeat with slideIndex from 1 to count slideIDs
-            set end of shapeNames to my shapeNamesOf(slide slideIndex of p)
+            if not located or targetText starts with "ChemOffice OLE Selection:" & (item slideIndex of slideIDs as text) & ":" then
+                set end of shapeNames to my shapeNamesOf(slide slideIndex of p)
+            else
+                set end of shapeNames to {}
+            end if
         end repeat
     end tell
     return {slideIDs, shapeNames}
-end figureIndex
+end scopedFigureIndex
 
 on matchingLocations(p, namesIndex, targetText)
     set slideIDs to item 1 of namesIndex
     set shapeNames to item 2 of namesIndex
     set matches to {}
+    set located to targetText starts with "ChemOffice OLE Selection:"
+    set managed to not located and targetText does not start with "CFM_OLE_PENDING:"
+    set markerText to "ChemOffice Drawing:" & targetText
+    set revisionPrefix to markerText & ":"
+    set legacyText to "CFM1_" & targetText
     repeat with slideIndex from 1 to count slideIDs
         set pictureNames to item slideIndex of shapeNames
         set slidePrefix to "ChemOffice OLE Selection:" & (item slideIndex of slideIDs as string) & ":"
+        if located and targetText does not start with slidePrefix then set pictureNames to {}
         repeat with pictureIndex from 1 to count pictureNames
             set pictureName to item pictureIndex of pictureNames
             set matched to pictureName is targetText
-            if targetText does not start with "CFM_OLE_PENDING:" then set matched to matched or my matchesSource(pictureName, targetText)
-            if not matched and targetText starts with "ChemOffice OLE Selection:" then
+            if managed then set matched to matched or pictureName is markerText or pictureName starts with revisionPrefix or pictureName is legacyText
+            if not matched and located then
                 set rawTag to slidePrefix & pictureName
                 set groupTag to slidePrefix & "group:" & pictureName
                 set locationPrefix to slidePrefix & "at:" & (pictureIndex as string) & ":"
@@ -190,6 +201,24 @@ on matchingLocations(p, namesIndex, targetText)
     end repeat
     return matches
 end matchingLocations
+
+-- Resolve a click against one snapshot, using the same identity rules as
+-- write-back. Only a unique, valid managed marker can resume an old session.
+on resolveSelection(p, targetText)
+    if targetText does not start with "ChemOffice OLE Selection:" then return targetText
+    set namesIndex to my figureIndex(p)
+    set locations to my matchingLocations(p, namesIndex, targetText)
+    if (count locations) is not 1 then error "Ambiguous or missing original PowerPoint figure"
+    set {slideIndex, pictureIndex} to item 1 of locations
+    set tagText to item pictureIndex of item slideIndex of item 2 of namesIndex
+    set prefixLength to length of "ChemOffice Drawing:"
+    if tagText starts with "ChemOffice Drawing:" and (length of tagText) >= prefixLength + 36 then
+        set drawingID to text (prefixLength + 1) thru (prefixLength + 36) of tagText
+        set sameID to my matchingLocations(p, namesIndex, drawingID)
+        if sameID is locations then return tagText
+    end if
+    return targetText
+end resolveSelection
 
 on run argv
     set actionName to item 1 of argv
@@ -233,12 +262,21 @@ on run argv
             select pic
             activate
             return "inserted"
-        else if actionName is "selected" then
+        else if actionName is "selected" or actionName is "selected-location" then
             try
-                return my selectedOLETag()
+                set targetText to my selectedOLETag()
             on error
                 return ""
             end try
+            if actionName is "selected-location" then
+                if (count argv) > 1 then
+                    if not my matchesDocument(active presentation, item 2 of argv) then error "The original PowerPoint presentation is no longer uniquely available"
+                end if
+                return targetText
+            end if
+            return my resolveSelection(active presentation, targetText)
+        else if actionName is "ole-resolve" then
+            return my resolveSelection(my findDocument(item 2 of argv), item 3 of argv)
         else if actionName is "context" then
             if (count argv) > 2 then return my contextID(my findDocument(item 3 of argv), item 2 of argv)
             return my contextID(active presentation, item 2 of argv)
@@ -260,8 +298,16 @@ on run argv
         else if actionName is "ole-copy-direct" or actionName is "ole-capture" or actionName is "ole-transport-copy-close" or actionName is "ole-claim" or actionName is "ole-kind" or actionName is "ole-group-export" then
             set p to my findDocument(item 2 of argv)
             set targetText to item 3 of argv
-            set namesIndex to my figureIndex(p)
-            set matches to my matchingLocations(p, namesIndex, targetText)
+            -- A save can read the original from its last known slide. The
+            -- commit still verifies both identities across the entire deck.
+            set matches to {}
+            if actionName is "ole-capture" and (count argv) > 3 then
+                set hintedSlide to "ChemOffice OLE Selection:" & (item 4 of argv) & ":"
+                set matches to my matchingLocations(p, my scopedFigureIndex(p, hintedSlide), targetText)
+            end if
+            if (count matches) is 0 then
+                set matches to my matchingLocations(p, my scopedFigureIndex(p, targetText), targetText)
+            end if
             if (count matches) is not 1 then error "Ambiguous or missing original PowerPoint figure"
             set s to slide (item 1 of item 1 of matches) of p
             set pic to shape (item 2 of item 1 of matches) of s
@@ -397,9 +443,9 @@ on run argv
             -- Both identities share this read, including all other slides.
             set namesIndex to my figureIndex(p)
             set newMatches to my matchingLocations(p, namesIndex, item 6 of argv)
-            set oldMatches to my matchingLocations(p, namesIndex, item 3 of argv)
             if (count newMatches) is not 1 then error "Cannot uniquely identify the inserted preview; source retained"
             if actionName is "ole-update-commit" then
+                set oldMatches to my matchingLocations(p, namesIndex, item 3 of argv)
                 if (count oldMatches) is not 1 then error "Ambiguous or missing original PowerPoint figure"
                 if (item 1 of item 1 of oldMatches) is not (item 1 of item 1 of newMatches) then error "Original image identity changed; retained both versions"
                 set oldShape to shape (item 2 of item 1 of oldMatches) of slide (item 1 of item 1 of oldMatches) of p

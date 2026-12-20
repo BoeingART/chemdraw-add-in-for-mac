@@ -5,6 +5,8 @@ const t = (key, ...args) => (strings['pane.' + key] || key).replace(/\{(\d+)\}/g
 let host = null;
 let busy = false;
 let awaitingClose = false;
+let refreshTimer;
+let refreshGeneration = 0;
 const byId = id => document.getElementById(id);
 const token = document.querySelector('meta[name="cfm-token"]').content;
 if (typeof Office !== 'undefined') Office.onReady(info => {
@@ -14,12 +16,18 @@ if (typeof Office !== 'undefined') Office.onReady(info => {
     refresh();
 });
 async function refresh() {
+    clearTimeout(refreshTimer);
+    const generation = ++refreshGeneration;
+    if (document.hidden) return;
+    let delay = 2500;
     try {
         const response = await fetch('/api/status', { cache: 'no-store' });
         if (!response.ok) throw new Error(t('connectionUnavailable'));
         const data = await response.json();
+        if (generation !== refreshGeneration) return;
         if (!data.ready) throw new Error(t('starting'));
         const activity = data.activity || {};
+        if (!activity.busy && !busy && !data.editing && !awaitingClose) delay = 5000;
         byId('dot').className = activity.error ? 'error' : 'ready';
         byId('status').textContent = activity.error ? t('actionError') : activity.busy ? t('processing') : data.editing ? t('editing') : activity.recoverable ? t('draft') : t('ready');
         byId('detail').textContent = activity.error ? activity.error : activity.busy ? activity.message : data.editing ? t('editHint') : activity.recoverable ? t('draftHint') : t('pasteHint');
@@ -32,11 +40,14 @@ async function refresh() {
         byId('edit').disabled = !host || busy || !!activity.busy;
         byId('paste').disabled = !host || busy || !!activity.busy;
     } catch (_) {
+        if (generation !== refreshGeneration) return;
         byId('dot').className = '';
         byId('status').textContent = t('unavailable');
         byId('detail').textContent = t('setupHint');
         byId('edit').disabled = true;
         byId('paste').disabled = true;
+    } finally {
+        if (!document.hidden && generation === refreshGeneration) refreshTimer = setTimeout(refresh, delay);
     }
 }
 async function action(kind) {
@@ -54,5 +65,5 @@ async function action(kind) {
 byId('edit').addEventListener('click', () => action('edit'));
 byId('paste').addEventListener('click', () => action('paste'));
 byId('host').textContent = t('host', 'Word + PowerPoint + Excel');
+document.addEventListener('visibilitychange', refresh);
 refresh();
-setInterval(refresh, 2500);

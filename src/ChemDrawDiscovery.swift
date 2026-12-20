@@ -57,18 +57,18 @@ struct ChemDrawApplication: Codable, Equatable {
 struct ChemDrawInstallationCheck {
     private var applicationPath: String?
     private var nextRetry: TimeInterval = 0
+    private var retryDelay: TimeInterval = 15
 
     mutating func hasInstallation(force: Bool, now: TimeInterval = ProcessInfo.processInfo.systemUptime,
                                   discover: () -> [ChemDrawApplication] = { ChemDrawApplication.installed() }) -> Bool {
-        if !force {
-            if let applicationPath {
-                if ChemDrawApplication.inspect(URL(fileURLWithPath: applicationPath)) != nil { return true }
-            } else if now < nextRetry {
-                return false
-            }
+        if let applicationPath {
+            if ChemDrawApplication.inspect(URL(fileURLWithPath: applicationPath)) != nil { return true }
+        } else if !force && now < nextRetry {
+            return false
         }
         applicationPath = discover().first?.path
-        nextRetry = now + 15
+        nextRetry = now + retryDelay
+        retryDelay = applicationPath == nil ? min(60,retryDelay * 2) : 15
         return applicationPath != nil
     }
 }

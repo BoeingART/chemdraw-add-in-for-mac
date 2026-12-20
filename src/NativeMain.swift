@@ -15,9 +15,24 @@ class NativeMonitorRuntime {
     var documentCheckFailure: String?
     var failureMessage: String?
     lazy var activity = NativeActivity(work:bridge.work)
+    private func scheduleDocumentCheck() {
+        guard let interval = bridge.lifecycleInterval else {
+            documentTimer?.schedule(deadline:.distantFuture)
+            return
+        }
+        documentTimer?.schedule(deadline:.now()+interval,leeway:.milliseconds(150))
+    }
     func perform(_ event:[String:Any]) throws {
         let name = event["event"] as? String ?? ""
         let tracked = ["paste","pasteCaptureFailed","open","edit-selection","close","save"].contains(name)
+        if name == "applicationExited" {
+            if let session = bridge.session, let bundle = event["bundle"] as? String,
+               bundle == session.chemBundle || bundle == OfficeHost.bundles[session.host] {
+                documentTimer?.schedule(deadline:.now())
+            }
+            return
+        }
+        defer { if tracked { scheduleDocumentCheck() } }
         if tracked { activity.begin(name == "pasteCaptureFailed" ? "paste" : name) }
         do {
             try bridge.handle(event)
@@ -70,9 +85,9 @@ class NativeMonitorRuntime {
         }
         changes.start(); savedChanges = changes
         let documentTimer = DispatchSource.makeTimerSource(queue:worker)
-        documentTimer.schedule(deadline:.now()+1,repeating:1)
         documentTimer.setEventHandler { [weak self] in
             guard let self else { return }
+            defer { self.scheduleDocumentCheck() }
             do {
                 if try self.bridge.reconcileDocumentLifecycle() { self.activity.end(editing:false,recoverable:false) }
                 do {
@@ -91,7 +106,7 @@ class NativeMonitorRuntime {
                 }
             }
         }
-        self.documentTimer = documentTimer; documentTimer.resume()
+        self.documentTimer = documentTimer; scheduleDocumentCheck(); documentTimer.resume()
         let app = try bridge.automation.application()
         bridge.record("chemdraw_selected",["path":app.path,"version":app.version,"bundle":app.bundle])
         let pipe = Pipe()

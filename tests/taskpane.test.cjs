@@ -12,9 +12,10 @@ const handlers = {};
 elements.edit.addEventListener = (name,fn)=>handlers.edit=fn;
 elements.paste.addEventListener = (name,fn)=>handlers.paste=fn;
 const actions = [];
+let delay, requests = 0;
 const context = vm.createContext({
-  document:{getElementById:id=>elements[id],querySelector:()=>({content:'test-token'})},
-  fetch:async(url,options)=>{ if (options?.method === 'POST') { actions.push({url,options}); return {ok:true,json:async()=>({pasted:true})}; } return {ok:true,json:async()=>health}; },setInterval(){}
+  document:{addEventListener:(name,fn)=>handlers[name]=fn,getElementById:id=>elements[id],querySelector:()=>({content:'test-token'})},
+  fetch:async(url,options)=>{ if (options?.method === 'POST') { actions.push({url,options}); return {ok:true,json:async()=>({pasted:true})}; } requests++; return {ok:true,json:async()=>health}; },setTimeout(fn,ms){ delay=ms; },clearTimeout(){delay=undefined;}
 });
 vm.runInContext(fs.readFileSync('office/addin/taskpane.js','utf8'),context);
 (async()=>{
@@ -28,8 +29,19 @@ vm.runInContext(fs.readFileSync('office/addin/taskpane.js','utf8'),context);
   assert.equal(elements.edit.disabled,false);
   assert.equal(elements.dot.className,'ready');
   console.log('PASS Monitor readiness automatically enables the Office action');
+  assert.equal(delay,5000);
+  const before = requests;
+  context.document.hidden=true;
+  await handlers.visibilitychange();
+  assert.equal(delay,undefined);
+  assert.equal(requests,before);
+  context.document.hidden=false;
+  await handlers.visibilitychange();
+  assert.equal(requests,before+1);
+  console.log('PASS Hidden panes stop polling and refresh immediately when visible');
   health = {ready:true,editing:true};
   await vm.runInContext('refresh()',context);
+  assert.equal(delay,2500);
   assert.equal(elements.status.textContent,translated['pane.editing']);
   console.log('PASS Active editing remains visible after setup');
   health = {ready:true,editing:false,activity:{error:'Paste failed: allow Office access',busy:false}};

@@ -47,11 +47,16 @@ import Cocoa
         precondition(!setup.hasInstallation(force: false, now: 2, discover: discover) && scans == 1)
         precondition(setup.hasInstallation(force: false, now: 15, discover: discover) && scans == 2)
         precondition(setup.hasInstallation(force: false, now: 31, discover: discover) && scans == 2)
+        precondition(setup.hasInstallation(force: true, now: 31, discover: discover) && scans == 2)
         try fm.removeItem(at: customApp)
         available = []
         precondition(!setup.hasInstallation(force: false, now: 32, discover: discover) && scans == 3)
         available = [found[1]]
         precondition(setup.hasInstallation(force: true, now: 33, discover: discover) && scans == 4)
+        var absent = ChemDrawInstallationCheck()
+        available = []; scans = 0
+        for second in 0...120 { _ = absent.hasInstallation(force:false, now:Double(second), discover:discover) }
+        precondition(scans == 4,"Absent ChemDraw must back off to one scan a minute")
         print("Passed: standard and registered ChemDraw discovery, numeric ordering, bundle validation, and setup caching")
     }
 }

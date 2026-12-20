@@ -72,28 +72,37 @@ class NativeInstaller {
     func destinations() -> [URL] {
         hosts.map { home.appendingPathComponent("Library/Containers/\(NativePaths.officeBundles[$0]!)/Data/Documents/wef/chemoffice-for-mac.xml") }
     }
+    private func isCurrent(_ host:String,_ target:URL,_ expected:Data) -> Bool {
+        let fm = FileManager.default
+        guard (try? Data(contentsOf:target)) == expected,
+              fm.isWritableFile(atPath:target.deletingLastPathComponent().path),
+              let previews = try? NativePaths.officePreviews(host,home:home),
+              (try? previews.resourceValues(forKeys:[.isDirectoryKey]).isDirectory) == true,
+              fm.isWritableFile(atPath:previews.path) else { return false }
+        return true
+    }
     func needsInstallation(version:String, installedVersion:String?) -> Bool {
         guard installedVersion == version,
               let expected = try? NativeLocalization.officeManifest(Data(contentsOf:root.appendingPathComponent("office/addin/manifest.xml"))) else { return true }
-        for (host,target) in zip(hosts,destinations()) {
-            guard (try? Data(contentsOf:target)) == expected,
-                  let previews = try? NativePaths.officePreviews(host,home:home),
-                  (try? previews.resourceValues(forKeys:[.isDirectoryKey]).isDirectory) == true,
-                  FileManager.default.isWritableFile(atPath:previews.path) else { return true }
-        }
-        return false
+        return zip(hosts,destinations()).contains { !isCurrent($0,$1,expected) }
     }
-    func install(report:Bool = true) throws -> Bool {
+    func install(report:Bool = true, verifiedHosts:Set<String> = []) throws -> Bool {
         installationIssues.removeAll()
         hostIssues.removeAll()
         deniedHosts.removeAll()
-        _ = try prepareTLS()
         let original = root.appendingPathComponent("office/addin/manifest.xml"), staging = NativePaths.work(root:root,home:home).appendingPathComponent("install")
         let expected = try NativeLocalization.officeManifest(Data(contentsOf:original))
+        // Only reuse a successful write/read probe from this running app.
+        let pending = zip(hosts,destinations()).filter { !verifiedHosts.contains($0) || !isCurrent($0,$1,expected) }
+        if pending.isEmpty && !verifiedHosts.isEmpty {
+            let tls = NativePaths.work(root:root,home:home).appendingPathComponent("tls")
+            if ["localhost.pem","localhost-key.pem"].allSatisfy({ FileManager.default.isReadableFile(atPath:tls.appendingPathComponent($0).path) }) { return true }
+        }
+        _ = try prepareTLS()
         try FileManager.default.createDirectory(at:staging,withIntermediateDirectories:true)
         let source = staging.appendingPathComponent("chemoffice-for-mac.xml")
-        try expected.write(to:source,options:.atomic)
-        for (host,target) in zip(hosts,destinations()) {
+        if (try? Data(contentsOf:source)) != expected { try expected.write(to:source,options:.atomic) }
+        for (host,target) in pending {
             do {
                 try FileManager.default.createDirectory(at:target.deletingLastPathComponent(),withIntermediateDirectories:true)
                 try verifyDirectory(target.deletingLastPathComponent())

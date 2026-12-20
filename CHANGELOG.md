@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0 — 2026-12-20
+
+- **Performance** improvements reduce background file reads, Office polling and repeated slide scans when opening or saving ChemDraw structures in PowerPoint.
+- **Object IDs** now distinguish copied ChemDraw structures in PowerPoint. Double-click the original or a copy to edit it. Saving updates only the selected object.
+
 ## 2.0.4 — 2026-12-11
 
 - Preserve the displayed width of corner-resized ChemDraw structures in Word when edits are saved back (issue #6).

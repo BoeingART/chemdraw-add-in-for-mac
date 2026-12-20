@@ -60,6 +60,24 @@ import Foundation
             try require(try String(contentsOf:other,encoding:.utf8) == "keep","Other add-in changed")
             for target in installer.destinations() { try require(try String(contentsOf:target,encoding:.utf8) == "<manifest/>","Wrong manifest") }
         }
+        try check("Healthy Office installations do no periodic writes and repair only a changed host") {
+            let hosts = Set(installer.hosts)
+            var probes = [URL]()
+            installer.verifyDirectory = { directory in
+                probes.append(directory)
+                try NativeInstaller.verifyDirectoryAccess(directory)
+            }
+            defer { installer.verifyDirectory = NativeInstaller.verifyDirectoryAccess }
+            for _ in 0..<10 {
+                try require(try installer.install(report:false,verifiedHosts:hosts),"Healthy installation lost readiness")
+            }
+            try require(probes.isEmpty,"Background setup repeated directory writes")
+            try fm.removeItem(at:installer.destinations()[1])
+            try require(try installer.install(report:false,verifiedHosts:hosts),"Missing manifest was not repaired")
+            try require(probes.count == 2 && probes.allSatisfy { $0.path.contains("com.microsoft.Powerpoint") },"Unrelated Office hosts were probed")
+            probes.removeAll()
+            try require(try installer.install(report:false) && probes.count == 2 * hosts.count,"Explicit authorization skipped write/read checks")
+        }
         try check("Protected Office containers identify the host needing renewed consent") {
             try fm.removeItem(at:installer.destinations()[0])
             installer.copy = { _,_ in throw NSError(domain:NSCocoaErrorDomain,code:NSFileWriteNoPermissionError) }

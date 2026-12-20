@@ -7,6 +7,7 @@ struct EditingSession: Codable {
     var chemApplication: ChemDrawApplication?
     var syncedSourceRevision: String? = nil
     var previewWindowTitle: String? = nil
+    var powerPointSlideID: Int? = nil
 }
 class NativeBridge {
     let root: URL, work: URL, home: URL
@@ -14,6 +15,13 @@ class NativeBridge {
     var session: EditingSession?
     var editingOpen = false
     private var missingDocumentSession: String?
+    // A missing document still needs a prompt second observation. While no
+    // editor is active a retained draft needs only occasional reconciliation.
+    var lifecycleInterval: TimeInterval? {
+        guard session != nil else { return nil }
+        if missingDocumentSession != nil { return 0.5 }
+        return editingOpen ? 3 : 12
+    }
     var state: URL { work.appendingPathComponent("monitor-state.json") }
     lazy var verify: (String,String,String,Data,Data) throws -> [String:Any] = { [unowned self] in try self.verifyOpenFigure($0,host:$1,id:$2,source:$3,expected:$4) }
     var savedFigure: (String,String,String) throws -> SavedFigure = { try readSavedFigure($0,host:$1,id:$2) }
@@ -64,12 +72,12 @@ class NativeBridge {
         try svg.write(to:target,options:.atomic)
         return marker
     }
-    func payload(_ host:String, _ document:String, _ id:String, marker:String? = nil) throws -> String {
+    func payload(_ host:String, _ document:String, _ id:String, marker:String? = nil, location:String? = nil) throws -> String {
         if automation.supportsNativeOLE(in:host) {
             if host == "powerpoint" {
                 // Capture classifies and reads the same indexed object in one
                 // Office request. Pictures continue through their carrier path.
-                if let object = try automation.captureEditableOLE(document,target:id,host:host) {
+                if let object = try automation.captureEditableOLE(document,target:location ?? id,host:host) {
                     return try encodeSource(CompoundFile(object).chemdrawSource(),id:id)
                 }
             } else if ["ole","group"].contains(try automation.office("ole-kind",host,[document,id])) {
@@ -175,7 +183,20 @@ class NativeBridge {
         record("closed_session_retained",["drawing_id":previous.id,"recovery":recovery.path])
         session = nil; editingOpen = false; try writeState()
     }
-    func begin(_ host:String, tag:String, reference:String? = nil) throws {
+    func begin(_ host:String, tag selection:String, reference:String? = nil) throws {
+        var tag = selection
+        var reference = reference
+        if host == "powerpoint", selection.hasPrefix("ChemOffice OLE Selection:"),
+           selection.contains(":at:"), selection.contains("ChemOffice Drawing:") {
+            let target = try reference ?? automation.office("reference",host,[])
+            reference = target
+            let resolved = try automation.office("ole-resolve",host,[target,selection])
+            // PowerPoint can append a suffix to a pasted name. Treat a malformed
+            // marker as an unclaimed OLE object and verify the embedded source.
+            if resolved.hasPrefix("ChemOffice Drawing:"), (try? objectID(resolved)) != nil {
+                tag = resolved
+            }
+        }
         let rawOLE = automation.supportsNativeOLE(in:host) && tag.hasPrefix("ChemOffice OLE Selection:")
         // Classify before assigning document/shape markers or disturbing an
         // existing draft. Foreign OLE objects keep Office's native activation.
@@ -207,7 +228,7 @@ class NativeBridge {
             envelope = try encodeSource(source,id:requestedID)
             _ = try automation.office("ole-claim",host,[document,tag,figureMarker(requestedID,source:source)])
         } else {
-            envelope = tag.hasPrefix("CFM1:") || tag.hasPrefix("CFM2:") ? tag : try payload(host,document,requestedID)
+            envelope = tag.hasPrefix("CFM1:") || tag.hasPrefix("CFM2:") ? tag : try payload(host,document,requestedID,location:tag == selection ? nil : selection)
         }
         let decoded = try decodeSource(envelope)
         try require(decoded.id == requestedID,L("native.139"))
@@ -220,6 +241,10 @@ class NativeBridge {
         try decoded.source.write(to:directory.appendingPathComponent("original."+ext))
         if let originalOLE { try originalOLE.write(to:directory.appendingPathComponent("original.ole")) }
         session = EditingSession(host:host,document:document,id:decoded.id,path:path.path,originalTag:envelope,windowTitle:path.lastPathComponent,chemBundle:app.bundle,busy:false,chemApplication:app)
+        if host == "powerpoint", selection.hasPrefix("ChemOffice OLE Selection:") {
+            let parts = selection.split(separator:":",maxSplits:4)
+            if parts.count == 5 && parts[2] == "at" { session?.powerPointSlideID = Int(parts[1]) }
+        }
         session?.syncedSourceRevision = sha256(decoded.source)
         try writeState()
         try automation.open(path)
@@ -328,7 +353,12 @@ class NativeBridge {
             try require(expected.starts(with:[137,80,78,71,13,10,26,10]),L("native.142"))
             let newTag = try encodeSource(source,id:current.id)
             let nativeOLE = automation.supportsNativeOLE(in:current.host) && automation.supportsNativeOLEWrite && source.starts(with:Data("VjCD0100".utf8))
-            let original = nativeOLE ? try automation.captureEditableOLE(current.document,target:current.id,host:current.host) : nil
+            let original: Data?
+            if nativeOLE, current.host == "powerpoint", let slideID = current.powerPointSlideID {
+                original = try automation.capturePowerPointUpdate(current.document,target:current.id,slideID:slideID)
+            } else {
+                original = nativeOLE ? try automation.captureEditableOLE(current.document,target:current.id,host:current.host) : nil
+            }
             let oldTag = try original.map { try encodeSource(CompoundFile($0).chemdrawSource(),id:current.id) }
                 ?? payload(current.host,current.document,current.id)
             try require(oldTag == current.originalTag || oldTag == newTag,L("native.143"))
@@ -376,9 +406,11 @@ class NativeBridge {
         switch event["event"] as? String {
         case "open": try begin(event["host"] as? String ?? "",tag:event["tag"] as? String ?? "",reference:event["reference"] as? String)
         case "edit-selection":
-            let host = event["host"] as? String ?? "", tag = try automation.office("selected",host,[])
+            let host = event["host"] as? String ?? ""
+            let reference = host == "powerpoint" ? try automation.office("reference",host,[]) : nil
+            let tag = try automation.office(host == "powerpoint" ? "selected-location" : "selected",host,reference.map { [$0] } ?? [])
             try require(!tag.isEmpty,L("native.145"))
-            try begin(host,tag:tag)
+            try begin(host,tag:tag,reference:reference)
         case "paste": try paste(event["host"] as? String ?? "",snapshot:URL(fileURLWithPath:event["snapshot"] as? String ?? ""))
         case "close":
             if let id = event["id"] as? String, id != session?.id { return }

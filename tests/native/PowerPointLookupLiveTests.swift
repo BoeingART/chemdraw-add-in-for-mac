@@ -3,10 +3,12 @@ import Cocoa
 
 private final class LookupAutomation: NativeAutomation {
     var actions = [String]()
+    var hintedCaptures = 0
     var beforeCommit: (() throws -> Void)?
     var failReadback = false
     override func office(_ action:String,_ host:String,_ arguments:[String] = []) throws -> String {
         actions.append(action)
+        if action == "ole-capture", arguments.count == 3 { hintedCaptures += 1 }
         if action == "ole-update-commit", let hook = beforeCommit {
             beforeCommit = nil; try hook()
         }
@@ -137,6 +139,7 @@ private final class LookupAutomation: NativeAutomation {
                     }
                 }
                 automation.actions.removeAll()
+                let previousCaptures = automation.hintedCaptures
                 observer.start()
                 let saveStarted = Date()
                 _ = try automation.script("""
@@ -155,6 +158,7 @@ private final class LookupAutomation: NativeAutomation {
                 let saveActions = automation.actions
                 if label == "optimized" {
                     try require(!openActions.contains("ole-kind") && openActions.filter { $0 == "ole-capture" }.count == 1,"Opening repeated the object lookup")
+                    try require(automation.hintedCaptures == previousCaptures + 1,"Save did not scope its initial lookup to the clicked slide")
                     try require(!saveActions.contains("ole-kind") && saveActions.filter { $0 == "ole-capture" }.count == 1,"Saving repeated the object classification")
                 }
                 let actual = try automation.captureOLE(document,target:id)
@@ -254,6 +258,11 @@ private final class LookupAutomation: NativeAutomation {
     }
 
     private static func verifyCopies(_ bridge:NativeBridge,automation:LookupAutomation,document:String,name:String,source:Data,selector:String) throws {
+        // A queued double-click must still identify the first shape if a
+        // duplicate arrives before the background transaction reads Office.
+        _ = try automation.script("tell application id \"com.microsoft.Powerpoint\" to select shape 1 of slide 1 of presentation (item 1 of argv)",[name])
+        let queued = try automation.script(selector,[]).components(separatedBy:", ")[0]
+        try require(queued.contains(":at:1:"),"Double-click discarded the instance location")
         let tags = try automation.withClipboard {
             try automation.script("""
             tell application id "com.microsoft.Powerpoint"
@@ -271,6 +280,7 @@ private final class LookupAutomation: NativeAutomation {
             """,[name]).components(separatedBy:"\t")
         }
         try require(tags.count == 2 && tags[0] == tags[1],"Expected PowerPoint to retain the original drawing marker on the pasted copy")
+        try require(try automation.office("ole-resolve","powerpoint",[document,queued]) == queued,"A late copy must keep the click scoped to the original")
         let originalID = try objectID(tags[0])
         var otherID = originalID
         for index in [2,1] {
@@ -280,7 +290,7 @@ private final class LookupAutomation: NativeAutomation {
                 select shape \(index) of slide 1 of presentation (item 1 of argv)
             end tell
             """,[name])
-            let tag = try automation.office("selected","powerpoint",[])
+            let tag = try automation.office("selected-location","powerpoint",[])
             let fromMonitor = try automation.script(selector,[]).components(separatedBy:", ")[0]
             try require(fromMonitor == tag,"Double-click and panel selected different copies")
             if index == 2 {
@@ -303,6 +313,10 @@ private final class LookupAutomation: NativeAutomation {
             let saved = try Data(contentsOf:path)
             try require(saved != source,"The test edit did not change the source")
             let other = try CompoundFile(automation.captureOLE(document,target:otherID)).chemdrawSource()
+            if index == 1 {
+                // A moved drawing must be found by ID when the old slide misses.
+                bridge.session?.powerPointSlideID = -1
+            }
             try bridge.save(SavedDrawingChange(id:session.id,path:path.path,source:saved))
             try require(try CompoundFile(automation.captureOLE(document,target:session.id)).chemdrawSource() == saved,"Save did not update the selected copy")
             try require(try CompoundFile(automation.captureOLE(document,target:otherID)).chemdrawSource() == other,"Save changed the other copy")

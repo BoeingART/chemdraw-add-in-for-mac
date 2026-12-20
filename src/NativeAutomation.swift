@@ -37,6 +37,7 @@ protocol ChemistryAutomation: AnyObject {
     var supportsNativeOLEWrite: Bool { get }
     func captureOLE(_ document:String, target:String) throws -> Data
     func captureEditableOLE(_ document:String, target:String) throws -> Data?
+    func capturePowerPointUpdate(_ document:String, target:String, slideID:Int) throws -> Data?
     func transferOLE(_ action:String, arguments:[String], object:Data, vector:Data) throws
     func verifiedOLETransfer(_ document:String,id:String,source:Data,expected:Data) throws -> [String:Any]?
     func supportsNativeOLE(in host:String) -> Bool
@@ -63,6 +64,9 @@ extension ChemistryAutomation {
     var supportsNativeOLE: Bool { false }
     var supportsNativeOLEWrite: Bool { false }
     func captureOLE(_ document:String, target:String) throws -> Data { throw ChemOfficeError(L("ole.unsupported")) }
+    func capturePowerPointUpdate(_ document:String, target:String, slideID:Int) throws -> Data? {
+        try captureEditableOLE(document,target:target,host:"powerpoint")
+    }
     func captureEditableOLE(_ document:String,target:String) throws -> Data? {
         try office("ole-kind","powerpoint",[document,target]) == "ole" ? captureOLE(document,target:target) : nil
     }
@@ -129,11 +133,18 @@ class NativeAutomation: ChemistryAutomation {
         return object
     }
     func captureEditableOLE(_ document:String,target:String) throws -> Data? {
+        try capturePowerPoint(document,target:target,slideHint:nil)
+    }
+    func capturePowerPointUpdate(_ document:String,target:String,slideID:Int) throws -> Data? {
+        try capturePowerPoint(document,target:target,slideHint:slideID)
+    }
+    private func capturePowerPoint(_ document:String,target:String,slideHint:Int?) throws -> Data? {
         try withClipboard {
             capturedOLEPreparation = nil
             NSPasteboard.general.clearContents()
             do {
-                let fields = try office("ole-capture","powerpoint",[document,target]).components(separatedBy:"\t")
+                let arguments = [document,target] + (slideHint.map { [String($0)] } ?? [])
+                let fields = try office("ole-capture","powerpoint",arguments).components(separatedBy:"\t")
                 if fields == ["group"] {
                     let object = try withPowerPointGroupSnapshot(document,target:target) { file,_ in
                         try ChemDrawOLE.singlePowerPointGroupObject(file)

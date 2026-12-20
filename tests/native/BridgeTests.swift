@@ -31,6 +31,7 @@ class TestAutomation: ChemistryAutomation {
         calls.append(action)
         if action == failure { throw ChemOfficeError("Injected "+action+" failure") }
         switch action {
+        case "ole-resolve": return tag
         case "ole-kind": return nativeOLE == nil ? "picture" : "ole"
         case "ole-claim": tag = arguments[2]; return "ok"
         case "document-status": statusTargets.append((host,arguments[0])); return documentStatus
@@ -109,6 +110,26 @@ class TestAutomation: ChemistryAutomation {
             try rejects { try bridge.save(SavedDrawingChange(id:bridge.session!.id,path:path.path,source:driver.finalSource)) }
             try require(driver.opened && bridge.session != nil && Data(contentsOf:path) == driver.finalSource,"Pending native OLE edit was lost")
             try require(!driver.calls.contains("update") && !driver.calls.contains("savedSnapshot"),"Disabled native writer replaced the OLE with a picture")
+        }
+        try check("PowerPoint resolves the clicked instance before opening or claiming a copied drawing") {
+            let source = Data("VjCD0100".utf8)+Data(repeating:0,count:22)
+            let id = UUID().uuidString.lowercased()
+            let marker = try figureMarker(id,source:source)
+            let location = "ChemOffice OLE Selection:258:at:5:"+marker
+            for resolved in [marker,location,marker+" 2"] {
+                let (bridge,driver) = try fixture()
+                driver.supportsNativeOLE = true
+                driver.nativeOLE = try ChemDrawOLE.create(source:source,preview:renderPNG(driver.vector))
+                driver.tag = resolved
+                try bridge.begin("powerpoint",tag:location,reference:driver.document)
+                try require(driver.opened && (bridge.session?.id == id) == (resolved == marker),"Wrong identity for located drawing")
+                try require(driver.calls.contains("ole-claim") == (resolved != marker),"Only copies or malformed markers should be claimed")
+            }
+            let (bridge,driver) = try fixture()
+            driver.supportsNativeOLE = true
+            driver.failure = "ole-resolve"
+            try rejects { try bridge.begin("powerpoint",tag:location,reference:driver.document) }
+            try require(driver.calls == ["ole-resolve"] && bridge.session == nil,"Lost selection changed the document or draft")
         }
         try check("An invalid native OLE capture leaves the original shape unclaimed") {
             let (bridge,driver) = try fixture(); driver.supportsNativeOLE = true; driver.nativeOLE = Data([1,2,3])
@@ -246,8 +267,11 @@ class TestAutomation: ChemistryAutomation {
                 try bridge.begin(host,tag:driver.tag)
                 let original = bridge.session!, path = URL(fileURLWithPath:original.path)
                 driver.documentStatus = "closed"
+                try require(bridge.lifecycleInterval == 3,"Live editor polling interval was not reduced")
                 try require(try !bridge.reconcileDocumentLifecycle() && driver.opened,"One transient missing observation closed the editor")
+                try require(bridge.lifecycleInterval == 0.5,"Missing document needs prompt confirmation")
                 try require(try bridge.reconcileDocumentLifecycle(),"Closed document left ChemDraw open")
+                try require(bridge.lifecycleInterval == nil,"Idle helper kept polling Office")
                 try require(bridge.session == nil && !bridge.editingOpen && !driver.opened,"Detached session remained intercepted")
                 try require(driver.closedPaths == [path],"Cleanup closed a different ChemDraw document")
                 try require(driver.calls.firstIndex(of:"saveDetachedSource")! < driver.calls.firstIndex(of:"closeWithoutActivation")!,"Closed without retaining the latest chemistry")
@@ -360,6 +384,7 @@ class TestAutomation: ChemistryAutomation {
                 let (bridge,driver) = try fixture(); try bridge.begin("word",tag:driver.tag)
                 driver.opened = editorOpen; driver.documentStatus = "closed"
                 let restarted = NativeBridge(root:bridge.root,automation:driver,home:bridge.home); try restarted.restore()
+                try require(restarted.lifecycleInterval == 12,"Retained draft was polled at live editor frequency")
                 _ = try restarted.reconcileDocumentLifecycle(); try require(try restarted.reconcileDocumentLifecycle(),"Restored orphan blocked a new edit")
                 try require(restarted.session == nil && !driver.opened,"Restored orphan remained active")
                 try require(driver.calls.contains("saveDetachedSource") == editorOpen,"A closed editor was reopened during cleanup")

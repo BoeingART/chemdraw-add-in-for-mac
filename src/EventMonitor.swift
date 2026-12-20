@@ -237,9 +237,18 @@ func emit(_ object: [String: Any]) {
     FileHandle.standardOutput.write(data + Data([10]))
 }
 
+// NativeBridge replaces the state atomically. Avoid decoding a potentially
+// large embedded drawing for every keystroke in every foreground application.
+private var cachedState: (inode:UInt64, modified:timespec, value:[String:Any])?
 func state() -> [String: Any] {
+    var info = stat()
+    guard stat(statePath,&info) == 0 else { cachedState = nil; return [:] }
+    if let cachedState, cachedState.inode == info.st_ino,
+       cachedState.modified.tv_sec == info.st_mtimespec.tv_sec,
+       cachedState.modified.tv_nsec == info.st_mtimespec.tv_nsec { return cachedState.value }
     guard let data = try? Data(contentsOf: URL(fileURLWithPath: statePath)),
           let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
+    cachedState = (info.st_ino,info.st_mtimespec,value)
     return value
 }
 
@@ -371,29 +380,11 @@ func selectedOfficeFigure(_ host: String) -> (tag:String,reference:String?)? {
                 set isGroup to shape type of pic is shape type group
                 set p to active presentation
                 if isGroup or shape type of pic is shape type embedded OLE control then
-                    -- Match the panel's selection rules, including copies with different revisions.
-                    set markerCount to 0
-                    set markerLength to (length of "ChemOffice Drawing:") + 36
-                    if tagText starts with "ChemOffice Drawing:" and (length of tagText) >= markerLength then
-                        set markerPrefix to text 1 thru markerLength of tagText
-                        repeat with slideIndex from 1 to count slides of p
-                            set s to slide slideIndex of p
-                            set namesList to get name of every shape of s
-                            if namesList is missing value then
-                                if (count shapes of s) > 0 then return ""
-                                set namesList to {}
-                            end if
-                            repeat with otherTag in namesList
-                                if otherTag is markerPrefix or otherTag starts with markerPrefix & ":" then set markerCount to markerCount + 1
-                            end repeat
-                            if markerCount > 1 then exit repeat
-                        end repeat
-                    end if
-                    if markerCount is not 1 then
-                        set locationTag to "ChemOffice OLE Selection:" & (slide ID of slide of view of active window as string) & ":at:" & (z order position of pic as string) & ":"
-                        if isGroup then set locationTag to locationTag & "group:"
-                        set tagText to locationTag & tagText
-                    end if
+                    -- Preserve the clicked instance. Scanning every slide here can
+                    -- time out the event tap, and a later paste can change uniqueness.
+                    set locationTag to "ChemOffice OLE Selection:" & (slide ID of slide of view of active window as string) & ":at:" & (z order position of pic as string) & ":"
+                    if isGroup then set locationTag to locationTag & "group:"
+                    set tagText to locationTag & tagText
                 end if
                 return {tagText, full name of p}
             on error
@@ -555,7 +546,15 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
     // A missing release, a disabled tap or an app switch must not leave a flag
     // that steals the release of the next ordinary ChemDraw canvas click.
     if type == .leftMouseDown { interceptedClick.reset() }
-    if type == .keyDown && event.getIntegerValueField(.keyboardEventKeycode) == 53 { interceptedClick.reset() }
+    if type == .keyDown {
+        let key = event.getIntegerValueField(.keyboardEventKeycode)
+        if key == 53 { interceptedClick.reset() }
+        invalidatePasteMenu()
+        // Only Command-V and Command-W need a target or session lookup.
+        guard (key == 9 || key == 13), event.flags.contains(.maskCommand) else {
+            return Unmanaged.passUnretained(event)
+        }
+    }
     let targetPID = pid_t(event.getIntegerValueField(.eventTargetUnixProcessID))
     let recipient = targetPID > 0 ? NSRunningApplication(processIdentifier: targetPID) : nil
     let target = recipient ?? NSWorkspace.shared.frontmostApplication
@@ -574,7 +573,6 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
 
     let current = state()
     if passOfficeTransactionInput(current,bundle:bundle) { return Unmanaged.passUnretained(event) }
-    if type == .keyDown { invalidatePasteMenu() }
     if type == .leftMouseDown || type == .rightMouseDown,
        OfficeHost(bundle:bundle) != nil, chemicalClipboard() != nil {
         if type == .leftMouseDown, let menu = cachedPasteMenu(at:event.location,pid:front.processIdentifier) ?? directPasteMenu(at:event.location,pid:front.processIdentifier), let item = chemicalClipboard() {
@@ -673,4 +671,10 @@ let parentPID = getppid()
 _ = NSApplication.shared
 NSApp.setActivationPolicy(.accessory)
 let focusObserver = NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didDeactivateApplicationNotification,object:nil,queue:.main) { _ in invalidatePasteMenu() }
+let exitObserver = NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didTerminateApplicationNotification,object:nil,queue:.main) { note in
+    guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+          let bundle = app.bundleIdentifier,
+          OfficeHost(bundle:bundle) != nil || bundle == state()["chemBundle"] as? String else { return }
+    emit(["event":"applicationExited","bundle":bundle])
+}
 NativeMonitorLoop().run(parentIsAlive:{ getppid() == parentPID && kill(parentPID,0) == 0 },cleanup:{})
