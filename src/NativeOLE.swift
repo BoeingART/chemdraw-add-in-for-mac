@@ -110,15 +110,16 @@ struct CompoundFile {
         }
         return Data(result.prefix(size))
     }
-    func chemdrawSource() throws -> Data {
+    func chemdrawSource() throws -> Data { try chemdrawObject().source }
+    func chemdrawObject() throws -> (source:Data,programID:String) {
         let streams = try rootStreams()
         guard let metadata = streams["\u{1}CompObj"] else { throw UnsupportedChemDrawOLE() }
         let comp = try read(metadata)
-        guard comp.range(of:Data("ChemDraw.Document.".utf8)) != nil else { throw UnsupportedChemDrawOLE() }
+        guard let programID = ChemDrawOLE.programID(in:comp) else { throw UnsupportedChemDrawOLE() }
         guard let contents = streams["CONTENTS"] else { throw ChemOfficeError(L("ole.cdx")) }
         let source = try read(contents)
         try require(source.starts(with:Data("VjCD0100".utf8)),L("ole.cdx")); try validateSource(source)
-        return source
+        return (source,programID)
     }
     func replacing(_ replacements:[Int:Data]) throws -> Data {
         let unit = 512
@@ -191,13 +192,39 @@ enum ChemDrawOLE {
     static let objectType = NSPasteboard.PasteboardType("com.microsoft.Embedded-Object")
     static let descriptorType = NSPasteboard.PasteboardType("com.microsoft.Object-Descriptor")
     static let classID = Data([0x21,0x6d,0xba,0x41,0x2e,0xa0,0xce,0x11,0x8f,0xd9,0x00,0x20,0xaf,0xd1,0xf2,0x0c])
+    // Windows ChemDraw 64-bit uses the same CLSID and CDX stream, but a
+    // different ProgID. Keep the package and the original CompObj in sync.
+    private static let programPrefixes = ["ChemDraw.Document.","ChemDraw_x64.Document."]
+    static func mayContainProgramID(_ data:Data) -> Bool {
+        programPrefixes.contains { data.range(of:Data($0.utf8)) != nil }
+    }
+    private static func supportsProgramID(_ value:String) -> Bool {
+        guard let prefix = programPrefixes.first(where:{ value.hasPrefix($0) }) else { return false }
+        let version = value.dropFirst(prefix.count)
+        return !version.isEmpty && version.split(separator:".",omittingEmptySubsequences:false).allSatisfy {
+            !$0.isEmpty && $0.utf8.allSatisfy { (48...57).contains($0) }
+        }
+    }
+    static func programID(in comp:Data) -> String? {
+        // Only a length-prefixed, terminated ANSI string can supply the ProgID
+        // interpolated into the Office XML.
+        for prefix in programPrefixes {
+            guard let start = comp.range(of:Data(prefix.utf8))?.lowerBound, start >= 4,
+                  let length = try? comp.integer(start-4,4), length > prefix.utf8.count,
+                  length <= comp.count-start, comp[start+length-1] == 0,
+                  let value = String(data:comp[start..<start+length-1],encoding:.ascii),
+                  supportsProgramID(value) else { continue }
+            return value
+        }
+        return nil
+    }
     static func powerPointSource(_ input:URL, index:Int = 0) throws -> Data {
         let archive = try OfficeArchive(input)
         var current = 0
         for part in try powerPointSlideParts(archive) {
             for frame in try nodes(xml(archive.read(part)),"//*[local-name()='graphicFrame']") {
                 let objects = try nodes(frame,".//*[local-name()='oleObj']")
-                guard !objects.isEmpty, objects.allSatisfy({ attribute($0,"progId").hasPrefix("ChemDraw.Document.") }) else { continue }
+                guard !objects.isEmpty, objects.allSatisfy({ supportsProgramID(attribute($0,"progId")) }) else { continue }
                 defer { current += 1 }
                 if current != index { continue }
                 let ids = Set(objects.map { localAttribute($0,"id") })
@@ -224,7 +251,7 @@ enum ChemDrawOLE {
             let relations = try nodes(xml(archive.read(directory+"/_rels/"+(part as NSString).lastPathComponent+".rels")),"//*[local-name()='Relationship']")
             for frame in try nodes(document,"//*[local-name()='graphicFrame']") {
                 let native = try nodes(frame,".//*[local-name()='oleObj']")
-                guard !native.isEmpty, native.allSatisfy({ attribute($0,"progId").hasPrefix("ChemDraw.Document.") }) else { continue }
+                guard !native.isEmpty, native.allSatisfy({ supportsProgramID(attribute($0,"progId")) }) else { continue }
                 let ids = Set(native.map { localAttribute($0,"id") })
                 let matching = relations.filter { ids.contains(attribute($0,"Id")) && attribute($0,"Type").hasSuffix("/oleObject") && attribute($0,"TargetMode") != "External" }
                 try require(ids.count == 1 && matching.count == 1,L("ole.storage"))
@@ -347,7 +374,7 @@ enum ChemDrawOLE {
             let document = try xml(parts[part]!,preserveWhitespace:true)
             for frame in try nodes(document,"//*[local-name()='graphicFrame']") {
                 let ole = try nodes(frame,".//*[local-name()='oleObj']")
-                if !ole.isEmpty && ole.allSatisfy({ attribute($0,"progId").hasPrefix("ChemDraw.Document.") }) { candidates.append((part,document,frame)) }
+                if !ole.isEmpty && ole.allSatisfy({ supportsProgramID(attribute($0,"progId")) }) { candidates.append((part,document,frame)) }
             }
         }
         try require(index >= 0 && index < candidates.count,L("ole.notChemDraw"))
@@ -435,7 +462,7 @@ enum ChemDrawOLE {
     // Mac PowerPoint keeps the ProgID and preview when copying an existing
     // PresentationML OLE frame. Importing just Embedded-Object loses both.
     static func transport(template:URL, object:Data, vector:Data, id:String, marker:String,preview:Data? = nil) throws -> Data {
-        let source = try CompoundFile(object).chemdrawSource()
+        let (source,programID) = try CompoundFile(object).chemdrawObject()
         let carrier = try createCarrier(source,id:id,vector:vector)
         let archive = try OfficeArchive(template)
         var parts = [String:Data]()
@@ -446,7 +473,7 @@ enum ChemDrawOLE {
         <p:nvGraphicFramePr><p:cNvPr id="2" name="\(marker)"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>
         <p:xfrm><a:off x="0" y="0"/><a:ext cx="\(width)" cy="\(height)"/></p:xfrm>
         <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/presentationml/2006/ole">
-        <p:oleObj name="CS ChemDraw Drawing" r:id="rIdCFMOLE" imgW="\(width)" imgH="\(height)" progId="ChemDraw.Document.6.0"><p:embed/>
+        <p:oleObj name="CS ChemDraw Drawing" r:id="rIdCFMOLE" imgW="\(width)" imgH="\(height)" progId="\(programID)"><p:embed/>
         <p:pic><p:nvPicPr><p:cNvPr id="0" name=""/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>
         <p:blipFill><a:blip r:embed="rIdCFMPNG"><a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rIdCFMSVG"/></a:ext></a:extLst></a:blip><a:stretch><a:fillRect/></a:stretch></p:blipFill>
         <p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="\(width)" cy="\(height)"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>
@@ -541,7 +568,7 @@ extension ChemDrawOLE {
     // Word imports the bookmarked object range directly, without opening a
     // transport window or changing the user's document path or section setup.
     static func wordTransport(object:Data,vector:Data,marker:String,bookmark:String = "ChemOfficeOLE",preview:Data? = nil,width:Double = 320) throws -> Data {
-        _ = try CompoundFile(object).chemdrawSource()
+        let programID = try CompoundFile(object).chemdrawObject().programID
         let height = width * (try svgAspect(vector))
         // Independent transport imports must not collide in Word's OLE cache.
         // These are transport identities, not the original live object's ID.
@@ -550,7 +577,7 @@ extension ChemDrawOLE {
         let shape = element("v:shape",["id":shapeID,"type":"#_x0000_t75","alt":marker,"style":"width:\(width)pt;height:\(height)pt","o:ole":""])
         shape.addChild(element("v:imagedata",["r:id":"rIdPNG","o:title":""]))
         let body = """
-        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"><w:body><w:p><w:bookmarkStart w:id="1" w:name="\(bookmark)"/><w:r><w:object><v:shapetype id="_x0000_t75" coordsize="21600,21600" o:spt="75" o:preferrelative="t" filled="f" stroked="f"><v:path o:extrusionok="f" o:connecttype="rect"/><o:lock v:ext="edit" aspectratio="t"/></v:shapetype>\(shape.xmlString)<o:OLEObject Type="Embed" ProgID="ChemDraw.Document.6.0" ShapeID="\(shapeID)" DrawAspect="Content" ObjectID="\(objectID)" r:id="rIdOLE"/></w:object></w:r><w:bookmarkEnd w:id="1"/></w:p><w:sectPr/></w:body></w:document>
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"><w:body><w:p><w:bookmarkStart w:id="1" w:name="\(bookmark)"/><w:r><w:object><v:shapetype id="_x0000_t75" coordsize="21600,21600" o:spt="75" o:preferrelative="t" filled="f" stroked="f"><v:path o:extrusionok="f" o:connecttype="rect"/><o:lock v:ext="edit" aspectratio="t"/></v:shapetype>\(shape.xmlString)<o:OLEObject Type="Embed" ProgID="\(programID)" ShapeID="\(shapeID)" DrawAspect="Content" ObjectID="\(objectID)" r:id="rIdOLE"/></w:object></w:r><w:bookmarkEnd w:id="1"/></w:p><w:sectPr/></w:body></w:document>
         """
         let base = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
         let rels = "http://schemas.openxmlformats.org/package/2006/relationships"
@@ -572,7 +599,7 @@ extension ChemDrawOLE {
         var matches = [(XMLElement,XMLElement,String)]()
         for object in try nodes(root,"//*[local-name()='object']") {
             guard let ole = try nodes(object,".//*[local-name()='OLEObject']").first,
-                  attribute(ole,"ProgID").hasPrefix("ChemDraw.Document.") else { continue }
+                  supportsProgramID(attribute(ole,"ProgID")) else { continue }
             let shapeID = attribute(ole,"ShapeID")
             guard let shape = try nodes(object,".//*[local-name()='shape']").first(where:{ attribute($0,"id") == shapeID }) else { throw ChemOfficeError(L("ole.storage")) }
             let marker = attribute(shape,"alt")
@@ -612,7 +639,7 @@ extension ChemDrawOLE {
 
 extension ChemDrawOLE {
     static func excelTransport(object:Data,vector:Data,marker:String,preview:Data? = nil) throws -> Data {
-        _ = try CompoundFile(object).chemdrawSource()
+        let programID = try CompoundFile(object).chemdrawObject().programID
         let width = 240*12700, height = Int(240*(try svgAspect(vector))*12700)
         let row = height/(15*12700), rowOffset = height%(15*12700)
         let x = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -628,7 +655,7 @@ extension ChemDrawOLE {
         <xdr:wsDr xmlns:xdr="\(d)" xmlns:a="\(a)" xmlns:r="\(r)"><xdr:twoCellAnchor editAs="twoCell"><xdr:from>\(from)</xdr:from><xdr:to>\(to)</xdr:to><xdr:sp><xdr:nvSpPr>\(properties.xmlString)<xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="\(width)" cy="\(height)"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:blipFill><a:blip r:embed="rIdPNG"/><a:stretch><a:fillRect/></a:stretch></a:blipFill><a:ln><a:noFill/></a:ln></xdr:spPr></xdr:sp><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>
         """
         let sheet = """
-        <worksheet xmlns="\(x)" xmlns:r="\(r)" xmlns:xdr="\(d)"><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><sheetData/><drawing r:id="rIdDrawing"/><oleObjects><oleObject progId="ChemDraw.Document.6.0" dvAspect="DVASPECT_CONTENT" shapeId="1025" r:id="rIdOLE"><objectPr defaultSize="0" r:id="rIdPNG"><anchor moveWithCells="1" sizeWithCells="1"><from>\(from)</from><to>\(to)</to></anchor></objectPr></oleObject></oleObjects></worksheet>
+        <worksheet xmlns="\(x)" xmlns:r="\(r)" xmlns:xdr="\(d)"><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><sheetData/><drawing r:id="rIdDrawing"/><oleObjects><oleObject progId="\(programID)" dvAspect="DVASPECT_CONTENT" shapeId="1025" r:id="rIdOLE"><objectPr defaultSize="0" r:id="rIdPNG"><anchor moveWithCells="1" sizeWithCells="1"><from>\(from)</from><to>\(to)</to></anchor></objectPr></oleObject></oleObjects></worksheet>
         """
         let types = """
         <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="bin" ContentType="application/vnd.openxmlformats-officedocument.oleObject"/><Default Extension="png" ContentType="image/png"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>
@@ -650,7 +677,7 @@ extension ChemDrawOLE {
         var candidates = [(String,XMLElement,XMLElement,String,String)]()
         for part in archive.entries.keys.sorted() where part.hasPrefix("xl/worksheets/") && part.hasSuffix(".xml") && !part.contains("/_rels/") {
             let sheet = try xml(archive.read(part))
-            let objects = try nodes(sheet,"//*[local-name()='oleObject']").filter { attribute($0,"progId").hasPrefix("ChemDraw.Document.") }
+            let objects = try nodes(sheet,"//*[local-name()='oleObject']").filter { supportsProgramID(attribute($0,"progId")) }
             if objects.isEmpty { continue }
             let relPart = (part as NSString).deletingLastPathComponent+"/_rels/"+(part as NSString).lastPathComponent+".rels"
             let relationships = try nodes(xml(archive.read(relPart)),"//*[local-name()='Relationship']")

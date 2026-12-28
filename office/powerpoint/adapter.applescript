@@ -52,13 +52,21 @@ on hintSeparator(valueText)
     return offset of "|" in valueText
 end hintSeparator
 
+-- PowerPoint and the helper may use different macOS paths for the same
+-- temporary presentation. Keep the entire directory and filename in the match.
+on presentationPath(pathText)
+    if pathText starts with "/private/var/" or pathText starts with "/private/tmp/" then return text 9 thru -1 of pathText
+    return pathText
+end presentationPath
+
 on matchesDocument(p, referenceText)
     if referenceText starts with "cfm-document:" then
         set boundary to my hintSeparator(referenceText)
         if boundary > 0 then set referenceText to text 1 thru (boundary - 1) of referenceText
         return "cfm-document:" & my existingID(p) is referenceText
     end if
-    tell application id "com.microsoft.Powerpoint" to return full name of p is referenceText
+    tell application id "com.microsoft.Powerpoint" to set pathText to full name of p
+    return my presentationPath(pathText) is my presentationPath(referenceText)
 end matchesDocument
 
 on documentStamp()
@@ -101,8 +109,9 @@ on findDocument(referenceText)
         set matches to {}
         if referenceText does not start with "cfm-document:" then
             set paths to get full name of every presentation
+            set expectedPath to my presentationPath(referenceText)
             repeat with documentIndex from 1 to (count paths)
-                if item documentIndex of paths is referenceText then set end of matches to presentation documentIndex
+                if my presentationPath(item documentIndex of paths) is expectedPath then set end of matches to presentation documentIndex
             end repeat
         else
             repeat with documentIndex from 1 to (count of presentations)

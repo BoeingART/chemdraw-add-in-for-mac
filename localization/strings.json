@@ -2148,8 +2148,8 @@
     "element": "h1"
   },
   "installer.welcome.1": {
-    "zh": "2.1.0 · Apple Silicon + Intel · macOS 12 或更新",
-    "en": "2.1.0 · Apple Silicon + Intel · macOS 12 or later",
+    "zh": "2.1.1 · Apple Silicon + Intel · macOS 12 或更新",
+    "en": "2.1.1 · Apple Silicon + Intel · macOS 12 or later",
     "locations": [
       "packaging/Welcome.html"
     ],
@@ -2157,8 +2157,8 @@
     "element": "p"
   },
   "installer.welcome.2": {
-    "zh": "减少后台扫描。PowerPoint 中复制的 ChemDraw 结构使用独立 ID，编辑保存时只更新选中的对象。",
-    "en": "This update reduces background scanning. PowerPoint copies use separate object IDs so saving changes only the selected drawing.",
+    "zh": "修复了 Word 无法打开 Windows 64 位版 ChemDraw 嵌入结构的问题，以及 PowerPoint 粘贴时的 -2700 错误。",
+    "en": "This update fixes opening structures embedded in Word by 64-bit ChemDraw for Windows and resolves a PowerPoint paste error (-2700).",
     "locations": [
       "packaging/Welcome.html"
     ],

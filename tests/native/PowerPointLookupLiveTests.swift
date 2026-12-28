@@ -6,8 +6,22 @@ private final class LookupAutomation: NativeAutomation {
     var hintedCaptures = 0
     var beforeCommit: (() throws -> Void)?
     var failReadback = false
+    private var checkedTransportPath = false
     override func office(_ action:String,_ host:String,_ arguments:[String] = []) throws -> String {
         actions.append(action)
+        if action == "ole-transport-copy-close", !checkedTransportPath {
+            let path = arguments[0]
+            let short = path.hasPrefix("/private/") ? String(path.dropFirst(8)) : path
+            if short.hasPrefix("/var/") || short.hasPrefix("/tmp/") {
+                let physical = "/private"+short
+                let actual = try super.office("path",host,[short])
+                try require(try super.office("path",host,[physical]) == actual,"PowerPoint failed to resolve the temporary path alias")
+                let other = "/tmp/unrelated/"+URL(fileURLWithPath:path).lastPathComponent
+                try require(try super.office("document-status",host,[other]) == "closed","Matched an unrelated path by filename")
+                checkedTransportPath = true
+                print("PASS PowerPoint transport path aliases and same-name isolation")
+            }
+        }
         if action == "ole-capture", arguments.count == 3 { hintedCaptures += 1 }
         if action == "ole-update-commit", let hook = beforeCommit {
             beforeCommit = nil; try hook()

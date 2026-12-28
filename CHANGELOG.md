@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.1 — 2026-12-28
+
+- **Word** now opens structures embedded by 64-bit ChemDraw for Windows. Double-click a structure to edit it, then save in ChemDraw to update the original Word document.
+- **PowerPoint** now pastes structures when the add-in and PowerPoint use different paths for the same temporary file. This fixes error -2700 in that case.
+
 ## 2.1.0 — 2026-12-20
 
 - **Performance** improvements reduce background file reads, Office polling and repeated slide scans when opening or saving ChemDraw structures in PowerPoint.

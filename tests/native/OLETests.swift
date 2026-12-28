@@ -54,6 +54,26 @@ import Cocoa
         try rejects("inconsistent FAT count") { _ = try CompoundFile(wrong) }
         let foreign = try small.replacing([streams["\u{1}CompObj"]!:Data("Other.Application".utf8)])
         try rejects("foreign OLE class") { _ = try CompoundFile(foreign).chemdrawSource() }
+        // Recreate the Windows 64-bit CompObj from issue #5 with a synthetic CDX.
+        let x64ID = "ChemDraw_x64.Document.6.0"
+        let compIndex = streams["\u{1}CompObj"]!
+        func windowsObject(_ programID:String) throws -> Data {
+            var comp = Data(try small.read(compIndex).prefix(28))
+            for value in ["CS ChemDraw 64-bit Drawing","ChemDraw Interchange Format",programID] {
+                comp.appendLE(value.utf8.count+1)
+                comp.append(contentsOf:value.utf8); comp.append(0)
+            }
+            comp.appendLE(0x71b239f4); comp.append(Data(count:12))
+            return try small.replacing([compIndex:comp])
+        }
+        let windows = try windowsObject(x64ID)
+        try check(ChemDrawOLE.mayContainProgramID(windows),"Clipboard rejected a Windows 64-bit drawing")
+        try check(try CompoundFile(windows).chemdrawSource() == source,"Windows CDX extraction changed the source")
+        for invalid in ["Other.Document.6.0","ChemDraw_x64.Document.6.0\"","ChemDraw_x64.Document."] {
+            try rejects("invalid ProgID \(invalid)") { _ = try CompoundFile(windowsObject(invalid)).chemdrawSource() }
+        }
+        let windowsEdit = try ChemDrawOLE.create(source:largeSource,preview:preview,original:windows)
+        try check(try CompoundFile(windowsEdit).read(compIndex) == CompoundFile(windows).read(compIndex),"Editing changed Windows class metadata")
         try rejects("CDXML as native OLE source") { _ = try ChemDrawOLE.create(source:Data("<CDXML/>".utf8),preview:preview) }
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
@@ -109,19 +129,24 @@ import Cocoa
         try check(figure.source == source && figure.evidence["prog_id"] as? String == "ChemDraw.Document.6.0","PPT transport lost the native class or source")
         try check(try decodeSource(readCarrier(figure.preview)).source == source,"PPT vector preview lost the editable source")
         let archive = try OfficeArchive(temporary)
-        // A rendered saved snapshot can be reused without rasterizing it for
-        // every host transport. Verify its exact bytes in each package.
+        // Check the edited Windows class, source and supplied preview together.
         let suppliedPreview = try renderPNG(colours)
+        let windowsMarker = try figureMarker(id,source:largeSource)
         for host in ["word","powerpoint","excel"] {
             let data: Data
             switch host {
-            case "word": data = try ChemDrawOLE.wordTransport(object:original,vector:colours,marker:marker,preview:suppliedPreview)
-            case "excel": data = try ChemDrawOLE.excelTransport(object:original,vector:colours,marker:marker,preview:suppliedPreview)
-            default: data = try ChemDrawOLE.transport(template:root.appendingPathComponent("assets/ole-transport.pptx"),object:original,vector:colours,id:id,marker:marker,preview:suppliedPreview)
+            case "word": data = try ChemDrawOLE.wordTransport(object:windowsEdit,vector:colours,marker:windowsMarker,preview:suppliedPreview)
+            case "excel": data = try ChemDrawOLE.excelTransport(object:windowsEdit,vector:colours,marker:windowsMarker,preview:suppliedPreview)
+            default: data = try ChemDrawOLE.transport(template:root.appendingPathComponent("assets/ole-transport.pptx"),object:windowsEdit,vector:colours,id:id,marker:windowsMarker,preview:suppliedPreview)
             }
             let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             defer { try? FileManager.default.removeItem(at:file) }
             try data.write(to:file)
+            let saved = try readSavedFigure(file.path,host:host,id:id)
+            try check(saved.source == largeSource && saved.evidence["prog_id"] as? String == x64ID,"\(host) lost the Windows 64-bit class or edited source")
+            if host == "powerpoint" {
+                try check(try ChemDrawOLE.powerPointSource(file) == largeSource,"Could not extract Windows 64-bit PowerPoint drawing")
+            }
             let prefix = host == "word" ? "word" : (host == "excel" ? "xl":"ppt")
             try check(try OfficeArchive(file).read(prefix+"/media/chemdraw.png") == suppliedPreview,"\(host) transport altered the saved preview")
         }

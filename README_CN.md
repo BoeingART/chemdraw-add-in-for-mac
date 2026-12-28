@@ -14,6 +14,11 @@
 
 在 ChemDraw 中复制化学结构，即可将可编辑的绘图粘贴到 Office，双击后继续编辑。也可以在 Mac ChemDraw 中打开已有的 Windows ChemDraw OLE 对象，保存后将修改同步回原 Office 文档，并保持编辑窗口打开。每个绘图都保留可编辑的源数据和预览图。
 
+## 2.1.1 版本
+
+- **Word**　现在可以双击打开由 Windows 64 位版 ChemDraw 嵌入的结构。编辑后在 ChemDraw 中保存，修改会同步到原文档。
+- **PowerPoint**　修复了因临时文件路径不同而导致粘贴结构失败的问题（错误 -2700）。
+
 ## 2.1.0 版本
 
 - **性能优化**　减少后台文件读取和 Office 状态轮询，打开或保存 ChemDraw 结构时也减少了对整份 PowerPoint 文稿的重复扫描。

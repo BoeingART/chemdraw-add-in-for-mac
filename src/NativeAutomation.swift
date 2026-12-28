@@ -163,7 +163,7 @@ class NativeAutomation: ChemistryAutomation {
     }
     private func clipboardOLE() throws -> Data {
         guard let object = NSPasteboard.general.data(forType:ChemDrawOLE.objectType) else { throw ChemOfficeError(L("ole.clipboard")) }
-        guard object.range(of:Data("ChemDraw.Document.".utf8)) != nil else { throw UnsupportedChemDrawOLE() }
+        guard ChemDrawOLE.mayContainProgramID(object) else { throw UnsupportedChemDrawOLE() }
         _ = try CompoundFile(object).chemdrawSource(); return object
     }
     @discardableResult func focusOLEDocument(_ document:String) throws -> String {
